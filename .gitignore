@@ -1,0 +1,38 @@
+# Maven / Java
+target/
+*.class
+*.log
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+hs_err_pid*
+dependency-reduced-pom.xml
+
+# IDEs
+.idea/
+*.iml
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+nbproject/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local secrets and environment (never commit)
+deploy/local/.env
+deploy/local/secrets/
+*.pem
+*.key
+*.p12
+*.jks
+
+# Newman / test reports
+newman/
+
+# Claude Code local settings
+.claude/settings.local.json
