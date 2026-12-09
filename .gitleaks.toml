@@ -1,0 +1,6 @@
+title = "ApexBank gitleaks config"
+
+# Extend the default ruleset. No allowlists: placeholders such as ${DB_PASSWORD}
+# and dummy values in deploy/local/.env.example are not detected as secrets by default rules.
+[extend]
+useDefault = true
