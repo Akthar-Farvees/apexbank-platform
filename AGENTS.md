@@ -1,0 +1,442 @@
+# AGENTS.md — ApexBank Micro-Lending & Instant Payment Platform
+
+> This file is the single source of truth for any AI coding agent (and human) working in this repository.
+> Read it fully before every task. If a task conflicts with this file, STOP and ask the human.
+> Claude Code users: create `CLAUDE.md` at the repo root containing only the line `@AGENTS.md`.
+
+---
+
+## 1. Project context
+
+**Course:** The Open University of Sri Lanka (OUSL), Department of Electrical and Computer Engineering — Cloud Computing mini project.
+
+**Case study:** ApexBank runs a legacy monolithic Java micro-lending and peer-to-peer (P2P) payment engine on-premises. During salary payouts and festival seasons, traffic spikes by 3,000%, causing thread exhaustion, connection-pool timeouts and payment failures. We are refactoring it into containerized Spring Boot microservices deployed on **AWS** (Amazon ECS on AWS Fargate).
+
+**Non-functional targets (regulatory):**
+- Zero data loss (RPO = 0 within a region), 99.99% availability target, sub-second latency on the payment path.
+- Encrypted secret management — no secrets in code, properties files, images or pipelines.
+- Strict static security scanning before code reaches production.
+
+**Marking rubric (we target "Excellent" in all):**
+
+| # | Criterion | Weight |
+|---|---|---|
+| 1 | Java microservice and cloud architecture (decomposition, PaaS/containers, scaling rationale) | 25% |
+| 2 | DevSecOps CI/CD (Maven, SonarQube, Trivy/OWASP, automated deploy) | 25% |
+| 3 | Security, IAM and secrets management (Secrets Manager, encryption, least privilege, shared responsibility) | 20% |
+| 4 | Data management and resilience (storage tiering, queues, multi-region DR, RTO/RPO) | 15% |
+| 5 | FinOps and observability (auto-scaling, budgets, JVM/APM monitoring) | 15% |
+
+The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase you are in and do not build later-phase features early** (see Section 13).
+
+---
+
+## 2. How you (the agent) must work
+
+1. **Read first:** this file, `docs/plan.md` (the current phase), the relevant OpenAPI contract in `contracts/openapi/`, and existing code in the module you will touch.
+2. **Plan before coding:** for any task larger than a small fix, write a short plan (files to create/change, tests to add) in your first message, then execute it.
+3. **One task = one branch = one pull request.** Branch names: `<type>/p<phase>-<scope>`, e.g. `feat/p1-identity-service`, `chore/p0-maven-skeleton`, `docs/p0-adrs`.
+4. **Never commit to `main` directly. Never merge your own PR.** A human reviews and merges.
+5. **Commits:** Conventional Commits — `feat(payment): add idempotent transfers`, `test(loan): cover scoring rules`, `chore(build): add jacoco`, `docs(adr): add ADR-0003`.
+6. **Before you say a task is done**, run and pass:
+   - `./mvnw -B verify` (all modules, includes tests and coverage checks)
+   - any task-specific verification listed in the task
+   - `git grep -nIiE "(password|secret|private[_-]?key|BEGIN (RSA )?PRIVATE KEY|aws_access_key_id)\s*[:=]"` must show **no real secrets** (placeholders like `${DB_PASSWORD}` are fine)
+7. **Report at the end of every task:** what you built, files changed, commands you ran with results, anything skipped or uncertain, and follow-ups.
+8. **Keep changes scoped.** Do not refactor unrelated modules. Do not reformat files you did not change.
+9. **Ask the human (do not guess) when:** a contract must change, a new third-party dependency is not in the approved list (Section 4), a rule in this file seems wrong, or a requirement is ambiguous.
+10. **Never** delete or weaken tests to make a build pass, never add `@Disabled` without a linked reason, never lower coverage thresholds.
+
+---
+
+## 3. Non-negotiable security rules
+
+- **No secrets in the repository. Ever.** No passwords, keys, tokens, connection strings with credentials, PEM files or AWS credentials in code, YAML, properties, Dockerfiles, tests, scripts or docs.
+  - Secrets are injected through environment variables or mounted files locally, and through **AWS Secrets Manager** in the cloud (Phase 3).
+  - Use placeholders **without default values** for secrets so the app fails fast: `password: ${PAYMENT_DB_PASSWORD}`.
+  - Non-secret settings may have defaults: `${CUSTOMER_SERVICE_URL:http://localhost:8082}`.
+  - Local secret values live only in `deploy/local/.env` and `deploy/local/secrets/` — both are git-ignored. Commit `deploy/local/.env.example` with dummy placeholders only.
+  - Test-only keys/passwords must be generated at test runtime (e.g., generate an RSA key pair in the test) or come from Testcontainers — never committed.
+- **Never log** passwords, JWTs, Authorization headers, full NIC numbers, full phone numbers or full account/wallet numbers. Mask them (e.g., `*******123V`, `+9477****567`).
+- **Authentication:** every service except identity's public endpoints is an OAuth2 resource server validating RS256 JWTs (signature via JWKS, issuer, audience, expiry).
+- **Authorization:** always check resource ownership (the JWT `sub` must own the resource). Return `403` when an authenticated user accesses another customer's resource.
+- **Passwords:** BCrypt (strength 12). Generic error on failed login (do not reveal whether the email exists). Lock the account for 15 minutes after 5 consecutive failed logins.
+- **Input validation:** Bean Validation on every request DTO; reject unknown/invalid values with `400`.
+- **No wildcard CORS**, no `permitAll()` on business endpoints, no disabled CSRF reasoning comments missing (CSRF can be disabled because APIs are stateless bearer-token APIs — state this in a comment).
+- **Actuator:** expose only `health` and `info`; health details hidden externally.
+- **Containers:** run as a non-root user; no build tools in runtime images; never use the `latest` tag.
+- **Dependencies:** only from Maven Central; versions managed in the parent POM; no SNAPSHOTs.
+
+---
+
+## 4. Technology stack and versions
+
+| Area | Choice |
+|---|---|
+| Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
+| Framework | Spring Boot — use the newest GA line that **Spring Cloud AWS officially supports** (check its compatibility table). If unsure, use **Spring Boot 3.5.x + Spring Cloud 2025.0.x + Spring Cloud AWS 3.4.x**. Pin exact versions as properties in the parent POM. |
+| Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
+| Web (services) | Spring Web MVC (`spring-boot-starter-web`) with virtual threads |
+| Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |
+| Security | `spring-boot-starter-security`, `spring-boot-starter-oauth2-resource-server` (Nimbus JOSE for signing in identity-service) |
+| Persistence | Spring Data JPA, PostgreSQL 16, Flyway (`flyway-core` + `flyway-database-postgresql`) |
+| Resilience | Resilience4j via `spring-cloud-starter-circuitbreaker-resilience4j` (retry, circuit breaker, timeouts) |
+| HTTP client | Spring `RestClient` (services); `WebClient` only inside the gateway |
+| API docs | springdoc-openapi (`springdoc-openapi-starter-webmvc-ui`; WebFlux variant in gateway) |
+| Rate limiting | In-memory token bucket in the gateway (Bucket4j allowed) |
+| Testing | JUnit 5, AssertJ, Mockito, Spring Boot Test, Testcontainers (PostgreSQL) with `@ServiceConnection`, WireMock for downstream HTTP, JaCoCo |
+| E2E | Postman collection run with Newman |
+| Containers | Docker multi-stage builds, Docker Compose for local |
+| Later phases (do not add before their phase) | Spring Cloud AWS (Secrets Manager, SQS/SNS, S3), ADOT Java agent, Terraform, GitHub Actions |
+
+**Approved extra libraries:** Bucket4j, WireMock, Testcontainers, springdoc-openapi, Resilience4j, Micrometer (comes with Actuator). Anything else needs human approval.
+**Do not use:** Lombok (use records/plain Java), field injection (`@Autowired` on fields), Spring Cloud Netflix (Eureka/Zuul/Hystrix), H2 for integration tests (use Testcontainers PostgreSQL).
+
+---
+
+## 5. Repository layout
+
+```
+apexbank-platform/
+├── AGENTS.md                      # this file
+├── CLAUDE.md                      # contains only: @AGENTS.md  (for Claude Code)
+├── README.md                      # how to build, run, test
+├── pom.xml                        # parent POM (packaging pom)
+├── mvnw, mvnw.cmd, .mvn/          # Maven Wrapper
+├── common/                        # shared, framework-light library (see 7.1)
+├── services/
+│   ├── api-gateway/
+│   ├── identity-service/
+│   ├── customer-service/
+│   ├── loan-service/
+│   ├── payment-service/
+│   └── notification-service/
+├── contracts/
+│   └── openapi/                   # identity.yaml, customer.yaml, loan.yaml, payment.yaml, notification.yaml
+├── deploy/
+│   └── local/
+│       ├── docker-compose.yml
+│       ├── .env.example           # committed, dummy values only
+│       ├── .env                   # git-ignored, real local values
+│       ├── secrets/               # git-ignored (JWT PEM files)
+│       └── postgres/init/01-create-databases.sh
+├── tests/
+│   └── e2e/
+│       ├── golden-path.postman_collection.json
+│       └── local.postman_environment.json
+├── scripts/
+│   ├── gen-jwt-keys.sh            # creates deploy/local/secrets/jwt-private.pem and jwt-public.pem
+│   ├── golden-path.sh             # runs Newman against the local gateway
+│   └── check-ledger.sh            # SQL check that every ledger transaction balances
+├── docs/
+│   ├── plan.md                    # phase-wise implementation plan (exported from the planning doc)
+│   ├── architecture.md
+│   ├── adr/                       # 0001-*.md ... (MADR format)
+│   └── evidence/phase-0 ... phase-7/
+├── infra/                         # Terraform — Phase 3 only, do not create earlier
+└── .github/
+    ├── pull_request_template.md
+    └── workflows/                 # Phase 2 only, do not create earlier
+```
+
+Each service module follows the same internal layout:
+
+```
+services/<name>/
+├── pom.xml
+├── Dockerfile
+└── src/
+    ├── main/java/lk/apexbank/<name>/
+    │   ├── <Name>Application.java
+    │   ├── api/            # controllers, request/response DTOs (records), exception mapping
+    │   ├── domain/         # entities, value objects, domain services, business rules
+    │   ├── persistence/    # Spring Data repositories
+    │   ├── client/         # outbound HTTP clients to other services (interfaces + RestClient impls)
+    │   ├── config/         # @Configuration, @ConfigurationProperties
+    │   └── security/       # security config, ownership checks
+    ├── main/resources/
+    │   ├── application.yml
+    │   ├── application-local.yml
+    │   └── db/migration/V1__init.sql ...
+    └── test/java/lk/apexbank/<name>/...
+```
+
+Base package: `lk.apexbank.<service>` with the `-service` suffix dropped: `lk.apexbank.identity`, `lk.apexbank.customer`, `lk.apexbank.loan`, `lk.apexbank.payment`, `lk.apexbank.notification`, `lk.apexbank.gateway`, `lk.apexbank.common`.
+
+---
+
+## 6. Service catalog
+
+| Service | Port | Database | Owns | Called by |
+|---|---|---|---|---|
+| api-gateway | 8080 | — | Routing, JWT check, rate limits, correlation IDs | Clients |
+| identity-service | 8081 | `identity_db` | Users, credentials, roles, JWT issuing, JWKS | Gateway |
+| customer-service | 8082 | `customer_db` | Customer profile, KYC status | Gateway, loan-service |
+| loan-service | 8083 | `loan_db` | Loan applications, scoring, decisions | Gateway |
+| payment-service | 8084 | `payment_db` | Wallets, double-entry ledger, transfers, disbursements, idempotency | Gateway, loan-service |
+| notification-service | 8085 | `notification_db` | Notifications, append-only audit trail | Gateway, loan-service, payment-service |
+
+**Data ownership rule:** a service reads/writes only its own database. Data from another service is obtained only through that service's API (later: events). No shared tables, no cross-database queries.
+
+**Identity rule:** `customerId` == the user's `userId` (UUID) == JWT `sub`. One user is one customer.
+
+### 6.1 identity-service
+Public endpoints (routed by gateway without JWT):
+- `POST /api/v1/auth/register` — body `{email, password, fullName}` → `201 {userId}`. Email unique (stored lowercase). Password ≥ 10 chars with upper, lower and digit.
+- `POST /api/v1/auth/login` — body `{email, password}` → `200 {accessToken, tokenType:"Bearer", expiresIn}`. Lockout after 5 failures for 15 min (`423` or generic `401` — use generic `401` with error code `AUTH_FAILED`; locked accounts get `AUTH_LOCKED`).
+- `GET /.well-known/jwks.json` — public JWK set (RSA public key with `kid`).
+
+JWT format: RS256, header `kid`; claims `iss=apexbank-identity`, `aud=apexbank-api`, `sub=<userId>`, `roles=["CUSTOMER"]`, `iat`, `exp` (15 min, configurable), `jti`.
+Keys: property `apexbank.jwt.private-key` (PEM string) takes precedence; else `apexbank.jwt.private-key-location` (e.g., `file:/run/secrets/jwt-private.pem`). Same for public key, plus `apexbank.jwt.key-id`. (Phase 3 will supply the PEM string from Secrets Manager with no code change.)
+
+### 6.2 customer-service
+- `PUT /api/v1/customers/me` — upsert profile `{fullName, phone, nic, address}`; phone `^\+94\d{9}$`; NIC `^([0-9]{9}[vVxX]|[0-9]{12})$`.
+- `GET /api/v1/customers/me`
+- `POST /api/v1/customers/me/kyc` — `{documentType: NIC|PASSPORT, documentNumber}`; simulated verification: a valid NIC format matching the profile NIC → `VERIFIED`, otherwise `REJECTED`. Statuses: `NOT_SUBMITTED`, `VERIFIED`, `REJECTED`. (Document upload to S3 comes in Phase 5 — define a `DocumentStore` interface now with a no-op/local implementation.)
+- `GET /internal/v1/customers/{customerId}` → `{customerId, fullName, kycStatus}`; caller's JWT `sub` must equal `customerId`.
+
+### 6.3 loan-service
+- `POST /api/v1/loans` — header `Idempotency-Key` (required), body `{amount, termMonths, purpose}` → `201` with the loan (including decision and status).
+- `GET /api/v1/loans/{loanId}` — owner only, else `403`.
+- `GET /api/v1/loans` — caller's loans, paged.
+
+Scoring rules (all values in `@ConfigurationProperties("apexbank.loan")`):
+1. KYC must be `VERIFIED` (fetched from customer-service) → else `REJECTED` with reason `KYC_NOT_VERIFIED`.
+2. `5,000.00 ≤ amount ≤ 100,000.00` LKR → else `REJECTED` with `AMOUNT_OUT_OF_RANGE`.
+3. `1 ≤ termMonths ≤ 24` → else `400` validation error.
+4. No other loan in status `DISBURSEMENT_PENDING` or `DISBURSED` → else `REJECTED` with `EXISTING_ACTIVE_LOAN`.
+5. Flat interest 1.5% per month: `totalRepayable = amount × (1 + 0.015 × termMonths)`, `monthlyInstallment = totalRepayable / termMonths` (scale 2, `HALF_EVEN`).
+
+Status lifecycle: `SUBMITTED → APPROVED → DISBURSED`, or `SUBMITTED → REJECTED`, or `APPROVED → DISBURSEMENT_PENDING → DISBURSED` (retry).
+Disbursement (Phase 1, synchronous): after the APPROVED decision is committed, call payment-service `POST /internal/v1/disbursements` with `Idempotency-Key: loan-<loanId>`, wrapped in Resilience4j retry + circuit breaker + 3 s timeout. Success → `DISBURSED`. Failure → `DISBURSEMENT_PENDING`, and a `@Scheduled` job retries pending disbursements every 30 s (safe because the call is idempotent).
+Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implementation calls notification-service over HTTP (failures logged, never fail the loan). Phase 5 replaces it with the transactional outbox + SNS.
+
+### 6.4 payment-service
+- `GET /api/v1/wallets/me` — returns the caller's wallet; creates it (balance 0.00 LKR) if missing.
+- `GET /api/v1/wallets/me/transactions` — paged ledger history for the caller's wallet.
+- `POST /api/v1/payments` — header `Idempotency-Key` (required), body `{recipientCustomerId, amount, currency:"LKR", note}` → `201 {paymentId, status:"COMPLETED", amount, ...}`.
+  - `0.01 ≤ amount ≤ 200,000.00`; cannot pay yourself (`422 SELF_TRANSFER`); recipient wallet must exist (`422 RECIPIENT_NOT_FOUND`); insufficient balance → `422 INSUFFICIENT_FUNDS`.
+- `GET /api/v1/payments/{paymentId}` — sender or recipient only.
+- `POST /internal/v1/disbursements` — header `Idempotency-Key`; body `{loanId, customerId, amount, currency}`; caller's JWT `sub` must equal `customerId`. Debits the system loan-pool wallet, credits the customer's wallet (created if missing).
+
+**Ledger model (double-entry, mandatory):**
+- `wallet(id, customer_id UNIQUE NULL, type CUSTOMER|SYSTEM, currency, balance NUMERIC(19,2), version, created_at)`
+- `ledger_transaction(id, type TRANSFER|DISBURSEMENT, reference_id, idempotency_key, created_at)`
+- `ledger_entry(id, transaction_id, wallet_id, direction DEBIT|CREDIT, amount NUMERIC(19,2), created_at)`
+- Every transaction writes exactly one DEBIT and one CREDIT of the same amount **in one database transaction**, and updates both wallet balances in that same transaction. Sum of debits == sum of credits for every transaction.
+- Flyway seeds one `SYSTEM` wallet "LOAN_POOL" with balance `100000000.00` LKR.
+- Concurrency: optimistic locking with `@Version` on `wallet`, with a bounded retry (3 attempts) on optimistic-lock failure. A balance must never go negative (also enforce with a `CHECK (balance >= 0)` constraint for customer wallets).
+
+**Idempotency (mandatory for `POST /api/v1/payments` and `POST /internal/v1/disbursements`):**
+- Table `idempotency_record(idempotency_key, caller_id, request_hash, response_status, response_body, created_at)`, unique on `(idempotency_key, caller_id)`, written in the **same transaction** as the ledger change.
+- Missing header → `400 IDEMPOTENCY_KEY_REQUIRED`. Same key + same request hash → return the stored response (same `paymentId`, no second debit). Same key + different body → `422 IDEMPOTENCY_KEY_REUSED`.
+- Records older than 24 h may be purged by a scheduled job.
+After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notification-service (`PAYMENT_SENT` to sender, `PAYMENT_RECEIVED` to recipient, `LOAN_DISBURSED` for disbursements) via a `PaymentEventPublisher` interface; failures are logged and never roll back the payment.
+
+### 6.5 notification-service
+- `POST /internal/v1/notifications` — `{customerId, type, title, message, referenceId}`; stores a notification and an audit record; "sends" by logging a masked message (simulated SMS/email channel).
+- `GET /api/v1/notifications/me` — caller's notifications, newest first, paged.
+- Types: `LOAN_APPROVED`, `LOAN_REJECTED`, `LOAN_DISBURSED`, `PAYMENT_SENT`, `PAYMENT_RECEIVED`.
+- `audit_record(id, event_type, customer_id, reference_id, payload JSONB, occurred_at)` is **append-only**: no update/delete endpoints, and a Flyway-created trigger that raises an error on `UPDATE` or `DELETE`.
+- Write audit records through an `AuditArchive` interface (Phase 1: database; Phase 5: S3 with Object Lock).
+- Internal endpoint auth: requires a valid JWT whose `sub` equals the `customerId` in the body (callers forward the originating user's token).
+
+### 6.6 api-gateway
+- Routes:
+  - `/api/v1/auth/**`, `/.well-known/jwks.json` → identity-service (no JWT required)
+  - `/api/v1/customers/**` → customer-service
+  - `/api/v1/loans/**` → loan-service
+  - `/api/v1/payments/**`, `/api/v1/wallets/**` → payment-service
+  - `/api/v1/notifications/**` → notification-service
+  - `/internal/**` → **always `404`** (never routed)
+- Validates JWTs (issuer, audience, signature via identity's JWKS) on every route except auth, JWKS and `/actuator/health/**`.
+- Adds `X-Correlation-Id` (UUID) if absent and forwards it downstream; returns it in the response.
+- Rate limits (in-memory token bucket per instance): 20 req/s per JWT `sub` (burst 40); `POST /api/v1/auth/login` 5 req/min per client IP. Exceeded → `429` with `Retry-After`.
+- Downstream timeouts: connect 2 s, response 5 s. Request body limit 1 MB.
+- Gateway does not depend on `common` (common is servlet-oriented).
+
+---
+
+## 7. Cross-cutting conventions
+
+### 7.1 `common` module
+Framework-light shared code used by the five servlet services:
+- `ErrorCode` enum and an `ApiException` hierarchy.
+- A base `@RestControllerAdvice` producing **RFC 9457 Problem Details** (`ProblemDetail`) with extra properties `errorCode`, `correlationId`, `fieldErrors`.
+- `CorrelationIdFilter` (servlet) — reads/creates `X-Correlation-Id`, puts it into the SLF4J MDC as `correlationId`, echoes it in the response, and a `ClientHttpRequestInterceptor` that forwards it (plus the `Authorization` header) on outbound `RestClient` calls.
+- `Money` helpers (scale 2, `RoundingMode.HALF_EVEN`, currency `LKR`) and masking utilities for NIC/phone/IDs.
+- `CurrentUser` helper to read the JWT `sub` and roles; `OwnershipGuard` for owner checks.
+- Shared resource-server defaults (issuer/audience validators) exposed as Spring `@AutoConfiguration` so each service gets them by depending on `common`.
+
+### 7.2 API style
+- Base path `/api/v1/...` for public APIs, `/internal/v1/...` for service-to-service APIs.
+- JSON, camelCase. IDs are UUIDs. Timestamps are ISO-8601 UTC (`Instant`).
+- Money: JSON number with 2 decimals; Java `BigDecimal`; DB `NUMERIC(19,2)`; currency `"LKR"` only for now.
+- Paging: `page` (0-based), `size` (default 20, max 100); response `{content, page, size, totalElements, totalPages}`.
+- Status codes: `200`, `201` (+`Location`), `400` validation, `401` unauthenticated, `403` not owner, `404` not found, `409` conflict, `422` business rule, `423` locked, `429` rate limited, `503` downstream unavailable.
+- **The OpenAPI files in `contracts/openapi/` are the contract.** Implementation must match them exactly; a mismatch is a bug. Changing a contract requires human approval and updating the YAML in the same PR.
+
+### 7.3 Configuration
+- `application.yml` = defaults for all environments (no secrets). `application-local.yml` = Docker Compose / local overrides. Tests use Testcontainers, not a `test` database.
+- Required settings in every servlet service:
+  ```yaml
+  spring:
+    threads.virtual.enabled: true
+    jpa.open-in-view: false
+    jpa.hibernate.ddl-auto: validate
+    datasource.hikari.maximum-pool-size: ${DB_POOL_SIZE:10}
+  management:
+    endpoints.web.exposure.include: health,info
+    endpoint.health.probes.enabled: true
+    endpoint.health.show-details: never
+  springdoc:
+    api-docs.enabled: ${SPRINGDOC_ENABLED:false}   # true only in application-local.yml
+  ```
+- Outbound service URLs are properties: `apexbank.clients.customer.base-url: ${CUSTOMER_SERVICE_URL:http://localhost:8082}` (same pattern for payment and notification).
+- Business limits (loan amounts, interest rate, transfer limit) are `@ConfigurationProperties` with validation, never magic numbers in code.
+
+### 7.4 Persistence
+- Flyway migrations in `src/main/resources/db/migration`, named `V<n>__<description>.sql`. Never edit a merged migration — add a new one.
+- Use `NUMERIC(19,2)` for money, `TIMESTAMPTZ` for time, `UUID` primary keys, explicit foreign keys and indexes, `CHECK` constraints for enums and non-negative balances.
+- Each service connects with its own database user that can access only its own database.
+
+### 7.5 Inter-service calls (Phase 1)
+- Through `client/` interfaces with `RestClient` implementations, timeouts (connect 2 s, read 3 s), Resilience4j retry (max 3, exponential backoff, **only for idempotent calls or calls carrying an Idempotency-Key**) and a circuit breaker.
+- Forward the caller's `Authorization` header and `X-Correlation-Id`.
+- Map downstream failures to `503 DOWNSTREAM_UNAVAILABLE`, never leak stack traces.
+
+### 7.6 Logging
+- Structured JSON console logs (Spring Boot structured logging, e.g. `logging.structured.format.console: ecs`) in non-local profiles; readable text in `local`.
+- Every log line carries `correlationId` (MDC). Log business events at INFO (loan decided, payment completed) with masked identifiers; never log request bodies containing personal data.
+
+### 7.7 Performance baseline (directly addresses the scenario's thread and pool exhaustion)
+- Virtual threads on; HikariCP pool size explicit (default 10 per instance); container-aware JVM flags in Docker: `JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"`.
+- No blocking calls inside the gateway's reactive pipeline.
+
+---
+
+## 8. Testing requirements
+
+| Level | Tooling | Required for |
+|---|---|---|
+| Unit | JUnit 5, AssertJ, Mockito | All domain logic: scoring rules, interest maths, ledger posting, idempotency hashing, masking, validators |
+| Web slice | `@WebMvcTest` + `spring-security-test` (`jwt()` post-processor) | Every controller: 2xx, 400, 401, 403 cases |
+| Integration | `@SpringBootTest` + Testcontainers PostgreSQL (`@ServiceConnection`) + WireMock for downstream services | Repositories, Flyway migrations, full request flows, idempotent replays, concurrency on wallets |
+| E2E | Newman golden path against Docker Compose | Phase exit (Section 11) |
+
+- Test names describe behaviour: `rejectsLoanWhenKycNotVerified()`.
+- Money tests must cover rounding and boundaries (exactly 5,000.00, 100,000.00, 0.01, 200,000.00).
+- Payment-service must include a concurrency test: N parallel transfers from one wallet never produce a negative balance or an unbalanced ledger.
+- JaCoCo: `check` goal bound to `verify`, **≥ 70% line coverage per service module**, excluding `*Application`, `config/*` and DTO records.
+- Integration tests run in the Maven `verify` phase (Failsafe, `*IT.java`); unit tests in `test` (Surefire, `*Test.java`).
+
+---
+
+## 9. Docker and local environment
+
+### 9.1 Dockerfile (one per service, build context = repo root)
+- Stage 1: `maven:3.9-eclipse-temurin-21` — copy POMs first for dependency caching, then sources; `mvn -B -pl services/<name> -am package -DskipTests`.
+- Stage 2: `eclipse-temurin:21-jre` (pinned tag) — extract the Spring Boot layered jar, create user `app` (UID 10001), `USER app`, `EXPOSE <port>`, set `JAVA_TOOL_OPTIONS`, `ENTRYPOINT ["java", ...]`.
+- Build: `docker build -f services/<name>/Dockerfile -t apexbank/<name>:local .`
+- Multi-architecture readiness (amd64 + arm64) — no architecture-specific binaries.
+
+### 9.2 Docker Compose (`deploy/local/docker-compose.yml`)
+- `postgres:16-alpine` with a health check (`pg_isready`) and `postgres/init/01-create-databases.sh` that creates the five databases and five users with passwords read from environment variables (from `.env`).
+- Six service containers built from their Dockerfiles, `SPRING_PROFILES_ACTIVE=local`, env vars from `.env`, JWT PEM files mounted read-only at `/run/secrets/`.
+- **Only the gateway port 8080 is published** (plus Postgres 5432 bound to `127.0.0.1` for debugging). All other services are reachable only on the Compose network.
+- `restart: on-failure` for services; services depend on Postgres being healthy; the gateway starts last.
+
+### 9.3 Local commands
+```bash
+./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
+cp deploy/local/.env.example deploy/local/.env  # once: then fill in local-only values
+./mvnw -B verify                                # build + all tests
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build
+./scripts/golden-path.sh                        # Newman E2E against http://localhost:8080
+./scripts/check-ledger.sh                       # every ledger transaction balances
+docker compose -f deploy/local/docker-compose.yml down -v
+```
+
+---
+
+## 10. The golden path (must pass at the end of every phase)
+
+Implemented as `tests/e2e/golden-path.postman_collection.json`, using unique emails per run (e.g., timestamp), executed by `scripts/golden-path.sh`:
+
+1. Gateway health is UP.
+2. Register customer A and customer B; log both in; store tokens.
+3. `GET /api/v1/customers/me` without a token → `401`.
+4. Both upsert profiles; both submit KYC with a valid NIC → `VERIFIED`.
+5. B calls `GET /api/v1/wallets/me` (wallet created, balance 0.00).
+6. A applies for a loan of 50,000.00 LKR over 6 months → `201`, decision `APPROVED`, status `DISBURSED`.
+7. A's wallet balance = 50,000.00.
+8. A pays B 10,000.00 with Idempotency-Key K → `201 COMPLETED`.
+9. Replay the same request with K → same `paymentId`; A's balance still 40,000.00.
+10. Same K with a different amount → `422 IDEMPOTENCY_KEY_REUSED`.
+11. A pays B 150,000.00 → `422 INSUFFICIENT_FUNDS`.
+12. Balances: A = 40,000.00, B = 10,000.00.
+13. B requests A's loan by ID → `403`.
+14. A's notifications include `LOAN_APPROVED`, `LOAN_DISBURSED`, `PAYMENT_SENT`; B's include `PAYMENT_RECEIVED`.
+15. `GET /internal/v1/customers/{id}` through the gateway → `404`.
+16. `scripts/check-ledger.sh` reports 0 unbalanced transactions.
+
+---
+
+## 11. Definition of Done (every task)
+
+- [ ] Code matches this file and the OpenAPI contract
+- [ ] `./mvnw -B verify` passes (tests + coverage ≥ 70%)
+- [ ] New behaviour has unit and integration tests, including failure cases (400/401/403/422)
+- [ ] No secrets committed; new config uses placeholders; `.env.example` updated if new variables were added
+- [ ] Flyway migration added for any schema change
+- [ ] Dockerfile builds; service starts in Docker Compose and reports `UP`
+- [ ] README / docs updated if behaviour, commands or variables changed
+- [ ] PR description filled in using the template, with commands run and their results
+- [ ] **Phase exit only:** golden path passes and evidence saved under `docs/evidence/phase-N/`
+
+---
+
+## 12. Pull request template content (`.github/pull_request_template.md`)
+
+```markdown
+## What
+<!-- one paragraph -->
+## Why / phase
+Phase: <0-7> — Task: <id from the agent prompt>
+## How tested
+- [ ] ./mvnw -B verify
+- [ ] Docker Compose up, service healthy
+- [ ] Golden path (if phase exit)
+## Security checklist
+- [ ] No secrets, keys or credentials added
+- [ ] Inputs validated; ownership checks on new endpoints
+- [ ] No sensitive data logged
+## Contract
+- [ ] No OpenAPI change  /  [ ] OpenAPI changed and approved by: ___
+```
+
+---
+
+## 13. Phase boundaries (what NOT to build yet)
+
+| Phase | In scope | Do NOT add yet |
+|---|---|---|
+| 0 | Repo hygiene, Maven skeleton, OpenAPI contracts, ADRs, docs | Business logic |
+| 1 | Six services, Postgres, JWT, Docker, Compose, Newman golden path | AWS SDK / Spring Cloud AWS, SQS/SNS, S3, Terraform, GitHub Actions workflows |
+| 2 | GitHub Actions CI: Gitleaks, Maven, SonarQube, Dependency-Check, Compose + Newman, Docker build, Trivy, SBOM | AWS deployment |
+| 3 | Terraform, ECS Fargate, ECR, RDS, Secrets Manager via Spring Cloud AWS, OIDC CD, blue/green | Multi-region |
+| 4 | Network isolation, IAM least privilege, KMS, WAF, governance | — |
+| 5 | Outbox + SNS/SQS, inbox idempotency, S3 storage classes and Object Lock, DR | — |
+| 6 | ADOT agent + CloudWatch Application Signals, alarms, dashboards, k6 spike test, FinOps | — |
+
+**Design seams to keep now so later phases are a swap, not a rewrite:** `LoanEventPublisher`, `PaymentEventPublisher`, `AuditArchive`, `DocumentStore`, and JWT key properties that accept either a PEM string or a file location.
+
+---
+
+## 14. Things only the human does
+
+- Merge pull requests; configure branch protection.
+- Create and secure the AWS account, budgets, IAM Identity Center users.
+- Provide or approve any cloud credentials (the agent never receives long-lived AWS keys).
+- Approve contract changes, new dependencies and ADR decisions.
+- Rewrite ADRs and report sections in the team's own words.
