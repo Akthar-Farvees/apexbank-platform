@@ -86,7 +86,7 @@ Create one OpenAPI 3.0.3 file per business service in `contracts/openapi/`: `ide
 - The `Idempotency-Key` header parameter (required) on `POST /api/v1/loans`, `POST /api/v1/payments`, `POST /internal/v1/disbursements`.
 - Internal endpoints (`/internal/v1/...`) marked with tag `internal` and a description "Not routed by the API gateway".
 - At least one realistic example per request and success response (LKR amounts, Sri Lankan phone/NIC formats, fake names).
-- Every documented error response (400/401/403/404/422/423/429/503 as applicable) referencing `ProblemDetail`.
+- Every documented error response (400/401/403/404/409/413/422/429/503 as applicable) referencing `ProblemDetail`.
 Also create `contracts/README.md` describing the gateway route table (`AGENTS.md` 6.6) and the golden path mapped to endpoints.
 
 **Validation:** run `npx @redocly/cli lint contracts/openapi/*.yaml` (or Spectral) and fix all errors; warnings must be explained in the Task Report.
@@ -139,8 +139,9 @@ Build order (dependencies first): **common → local infra → identity → gate
 ### Task 1.1 — `common` module
 **Branch:** `feat/p1-common`
 Implement everything in `AGENTS.md` Section 7.1:
-- `ErrorCode` enum (include at least: `VALIDATION_FAILED`, `AUTH_FAILED`, `AUTH_LOCKED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`, `INSUFFICIENT_FUNDS`, `SELF_TRANSFER`, `RECIPIENT_NOT_FOUND`, `KYC_NOT_VERIFIED`, `AMOUNT_OUT_OF_RANGE`, `EXISTING_ACTIVE_LOAN`, `DOWNSTREAM_UNAVAILABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`) and `ApiException` subclasses mapping to HTTP statuses.
+- `ErrorCode` enum (include at least: `VALIDATION_FAILED`, `AUTH_FAILED`, `UNAUTHENTICATED`, `PAYLOAD_TOO_LARGE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`, `INSUFFICIENT_FUNDS`, `SELF_TRANSFER`, `RECIPIENT_NOT_FOUND`, `KYC_NOT_VERIFIED`, `AMOUNT_OUT_OF_RANGE`, `EXISTING_ACTIVE_LOAN`, `DOWNSTREAM_UNAVAILABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`) and `ApiException` subclasses mapping to HTTP statuses.
 - `ProblemDetailsAdvice` (`@RestControllerAdvice`) handling `ApiException`, `MethodArgumentNotValidException`, `ConstraintViolationException`, `AccessDeniedException`, missing headers, malformed JSON, and a generic fallback (`500`, no stack trace, logged with correlation ID).
+- Custom `AuthenticationEntryPoint` and `AccessDeniedHandler` (servlet) so every `401`/`403`, including those raised by Spring Security before a controller runs, is ProblemDetail with `errorCode` (`UNAUTHENTICATED`/`FORBIDDEN`) and `correlationId`.
 - `CorrelationIdFilter` + MDC + outbound `ClientHttpRequestInterceptor` forwarding `X-Correlation-Id` and `Authorization`.
 - `Money` utilities, `Masking` utilities (NIC, phone, UUID tail), `CurrentUser`, `OwnershipGuard`.
 - `@AutoConfiguration` registering the above plus a resource-server customizer that validates issuer `apexbank-identity` and audience `apexbank-api` (configurable), registered in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
@@ -173,7 +174,7 @@ Implement `AGENTS.md` 6.1 exactly as in `contracts/openapi/identity.yaml`:
 - Dependencies: web, security, oauth2-resource-server (for Nimbus/JOSE classes), data-jpa, postgresql, flyway, validation, actuator, springdoc, `common`.
 - Flyway `V1__init.sql`: `app_user(id UUID PK, email UNIQUE, password_hash, full_name, roles, failed_login_count, locked_until, created_at, updated_at)`.
 - Registration with password policy; email normalized to lowercase; duplicate → `409 CONFLICT`.
-- Login with BCrypt(12), lockout (5 failures → 15 min), generic `401 AUTH_FAILED`, `AUTH_LOCKED` when locked.
+- Login with BCrypt(12), lockout (5 failures → 15 min), generic `401 AUTH_FAILED` (a locked account gets the identical response; log the lock reason internally only). Password at most 72 characters and 72 UTF-8 bytes.
 - `JwtKeyProvider` loading the RSA key pair from `apexbank.jwt.private-key`/`public-key` (PEM string, preferred) or `*-location` (file), with `apexbank.jwt.key-id`; fail fast at startup if missing.
 - Token issuing via `NimbusJwtEncoder` with claims from `AGENTS.md` 6.1; TTL from `apexbank.jwt.ttl` (default 15m).
 - `GET /.well-known/jwks.json` returning only the public key.
@@ -194,6 +195,7 @@ Implement `AGENTS.md` 6.6:
 - Spring Cloud Gateway (reactive), reactive resource server using identity's JWKS URI (`${IDENTITY_JWKS_URI:http://identity-service:8081/.well-known/jwks.json}`), issuer/audience validation.
 - Route table exactly as specified, downstream URIs from properties; `/internal/**` → `404`.
 - Global filters: correlation ID (create/forward/echo), in-memory token-bucket rate limiting (per `sub`; login per IP) returning `429` with `Retry-After` and a ProblemDetail body; request size limit 1 MB; connect/response timeouts.
+- Custom reactive `ServerAuthenticationEntryPoint` and `ServerAccessDeniedHandler` so every `401`/`403` from the security filter chain is ProblemDetail with `errorCode` and `correlationId`.
 - CORS: deny by default, allowed origins from a property (empty by default).
 - Problem Details JSON for gateway errors (401, 404, 429, 503).
 - Dockerfile + Compose entry (the only published service port, 8080).
@@ -239,6 +241,7 @@ Implement `AGENTS.md` 6.5 per `notification.yaml`:
 ### Task 1.7 — payment-service (most critical — money correctness)
 **Branch:** `feat/p1-payment-service`
 Implement `AGENTS.md` 6.4 per `payment.yaml`:
+- `ledger_transaction` has `note VARCHAR(140)`; `paymentId` = `ledger_transaction.id`; never log the payment note.
 - Flyway: `wallet`, `ledger_transaction`, `ledger_entry`, `idempotency_record`, constraints (`CHECK balance >= 0` for customer wallets, enum checks, FKs, unique `(idempotency_key, caller_id)`), indexes, and the seeded `SYSTEM` wallet `LOAN_POOL` with `100000000.00`.
 - `LedgerService` that posts exactly one DEBIT + one CREDIT per transaction and updates both balances in one `@Transactional` method; optimistic locking (`@Version`) with up to 3 retries.
 - `IdempotencyService`: required header, SHA-256 hash of the canonical request body, store response in the same transaction, replay on same key + same hash, `422 IDEMPOTENCY_KEY_REUSED` on mismatch; scheduled purge after 24 h.
@@ -260,7 +263,7 @@ Implement `AGENTS.md` 6.4 per `payment.yaml`:
 ### Task 1.8 — loan-service
 **Branch:** `feat/p1-loan-service`
 Implement `AGENTS.md` 6.3 per `loan.yaml`:
-- Flyway: `loan(id, customer_id, amount, term_months, purpose, interest_rate_monthly, total_repayable, monthly_installment, status, decision_reasons, idempotency_key, created_at, updated_at, version)` with checks; unique `(customer_id, idempotency_key)` so a replayed application returns the same loan.
+- Flyway: `loan(id, customer_id, amount, term_months, purpose, interest_rate_monthly, total_repayable, monthly_installment, status, decision_reasons, idempotency_key, request_hash, created_at, updated_at, version)` with checks; unique `(customer_id, idempotency_key)` so a replayed application returns the same loan; same key with a different body → `422 IDEMPOTENCY_KEY_REUSED`.
 - `LoanScoringService` implementing rules 1–5 from `@ConfigurationProperties("apexbank.loan")`.
 - `CustomerClient` (GET internal customer → KYC status) and `PaymentClient` (POST internal disbursement with `Idempotency-Key: loan-<loanId>`), both `RestClient` + Resilience4j retry/circuit breaker/timeouts, forwarding JWT and correlation ID.
 - Flow: decide → commit `APPROVED`/`REJECTED` → (if approved) disburse → `DISBURSED` or `DISBURSEMENT_PENDING`; `@Scheduled` retry of pending disbursements every 30 s.

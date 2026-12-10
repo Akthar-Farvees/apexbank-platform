@@ -1,0 +1,4 @@
+# The public JWKS endpoint has no client error to document
+contracts/openapi/identity.yaml:
+  operation-4xx-response:
+    - '#/paths/~1.well-known~1jwks.json/get/responses'

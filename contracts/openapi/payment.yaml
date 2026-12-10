@@ -151,7 +151,8 @@ paths:
       tags:
       - payments
       summary: Send money to another customer
-      description: 409 is returned when concurrent updates still conflict after the bounded retries.
+      description: 409 is returned when concurrent updates still conflict after the bounded retries; retrying with
+        the same Idempotency-Key is safe.
       parameters:
       - name: Idempotency-Key
         in: header
@@ -662,7 +663,6 @@ components:
           - IDEMPOTENCY_KEY_REUSED
           - UNAUTHENTICATED
           - AUTH_FAILED
-          - AUTH_LOCKED
           - FORBIDDEN
           - NOT_FOUND
           - CONFLICT

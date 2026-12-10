@@ -206,8 +206,8 @@ Base package: `lk.apexbank.<service>` with the `-service` suffix dropped: `lk.ap
 
 ### 6.1 identity-service
 Public endpoints (routed by gateway without JWT):
-- `POST /api/v1/auth/register` — body `{email, password, fullName}` → `201 {userId}`. Email unique (stored lowercase). Password ≥ 10 chars with upper, lower and digit.
-- `POST /api/v1/auth/login` — body `{email, password}` → `200 {accessToken, tokenType:"Bearer", expiresIn}`. Lockout after 5 failures for 15 min (`423` or generic `401` — use generic `401` with error code `AUTH_FAILED`; locked accounts get `AUTH_LOCKED`).
+- `POST /api/v1/auth/register` — body `{email, password, fullName}` → `201 {userId}`. Email unique (stored lowercase). Password ≥ 10 chars with upper, lower and digit, at most 72 characters **and** at most 72 bytes in UTF-8 (BCrypt limit).
+- `POST /api/v1/auth/login` — body `{email, password}` → `200 {accessToken, tokenType:"Bearer", expiresIn}`. Lockout after 5 failures for 15 min. A locked account gets `401 AUTH_FAILED`, identical to a wrong password; log the lock reason internally only.
 - `GET /.well-known/jwks.json` — public JWK set (RSA public key with `kid`).
 
 JWT format: RS256, header `kid`; claims `iss=apexbank-identity`, `aud=apexbank-api`, `sub=<userId>`, `roles=["CUSTOMER"]`, `iat`, `exp` (15 min, configurable), `jti`.
@@ -223,6 +223,10 @@ Keys: property `apexbank.jwt.private-key` (PEM string) takes precedence; else `a
 - `POST /api/v1/loans` — header `Idempotency-Key` (required), body `{amount, termMonths, purpose}` → `201` with the loan (including decision and status).
 - `GET /api/v1/loans/{loanId}` — owner only, else `403`.
 - `GET /api/v1/loans` — caller's loans, paged.
+
+Idempotency: the `loan` table stores `idempotency_key` and `request_hash`. Same key + same body returns the same loan; same key + different body → `422 IDEMPOTENCY_KEY_REUSED`.
+
+Request schema: `amount` from 0.01 to 10,000,000.00 (else `400 VALIDATION_FAILED`); the 5,000–100,000 range below is a business rule.
 
 Scoring rules (all values in `@ConfigurationProperties("apexbank.loan")`):
 1. KYC must be `VERIFIED` (fetched from customer-service) → else `REJECTED` with reason `KYC_NOT_VERIFIED`.
@@ -245,7 +249,8 @@ Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implemen
 
 **Ledger model (double-entry, mandatory):**
 - `wallet(id, customer_id UNIQUE NULL, type CUSTOMER|SYSTEM, currency, balance NUMERIC(19,2), version, created_at)`
-- `ledger_transaction(id, type TRANSFER|DISBURSEMENT, reference_id, idempotency_key, created_at)`
+- `ledger_transaction(id, type TRANSFER|DISBURSEMENT, reference_id, idempotency_key, note VARCHAR(140), created_at)`
+- `paymentId` = `ledger_transaction.id`. **Never log the payment note.**
 - `ledger_entry(id, transaction_id, wallet_id, direction DEBIT|CREDIT, amount NUMERIC(19,2), created_at)`
 - Every transaction writes exactly one DEBIT and one CREDIT of the same amount **in one database transaction**, and updates both wallet balances in that same transaction. Sum of debits == sum of credits for every transaction.
 - Flyway seeds one `SYSTEM` wallet "LOAN_POOL" with balance `100000000.00` LKR.
@@ -277,6 +282,7 @@ After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notif
 - Adds `X-Correlation-Id` (UUID) if absent and forwards it downstream; returns it in the response.
 - Rate limits (in-memory token bucket per instance): 20 req/s per JWT `sub` (burst 40); `POST /api/v1/auth/login` 5 req/min per client IP. Exceeded → `429` with `Retry-After`.
 - Downstream timeouts: connect 2 s, response 5 s. Request body limit 1 MB.
+- Every `401` and `403`, including those from Spring Security's filter chain, is ProblemDetail with `errorCode` (`UNAUTHENTICATED` / `FORBIDDEN`) and `correlationId`, using a custom reactive `ServerAuthenticationEntryPoint` and `ServerAccessDeniedHandler`.
 - Gateway does not depend on `common` (common is servlet-oriented).
 
 ---
@@ -285,6 +291,7 @@ After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notif
 
 ### 7.1 `common` module
 Framework-light shared code used by the five servlet services:
+- Every `401` and `403`, including those produced by Spring Security before a controller runs, is returned as ProblemDetail with `errorCode` (`UNAUTHENTICATED` / `FORBIDDEN`) and `correlationId`, using a custom `AuthenticationEntryPoint` and `AccessDeniedHandler` (servlet versions here; the gateway has its own reactive versions). Login failures remain `AUTH_FAILED`.
 - `ErrorCode` enum and an `ApiException` hierarchy.
 - A base `@RestControllerAdvice` producing **RFC 9457 Problem Details** (`ProblemDetail`) with extra properties `errorCode`, `correlationId`, `fieldErrors`.
 - `CorrelationIdFilter` (servlet) — reads/creates `X-Correlation-Id`, puts it into the SLF4J MDC as `correlationId`, echoes it in the response, and a `ClientHttpRequestInterceptor` that forwards it (plus the `Authorization` header) on outbound `RestClient` calls.
@@ -295,9 +302,9 @@ Framework-light shared code used by the five servlet services:
 ### 7.2 API style
 - Base path `/api/v1/...` for public APIs, `/internal/v1/...` for service-to-service APIs.
 - JSON, camelCase. IDs are UUIDs. Timestamps are ISO-8601 UTC (`Instant`).
-- Money: JSON number with 2 decimals; Java `BigDecimal`; DB `NUMERIC(19,2)`; currency `"LKR"` only for now.
+- Money: JSON number with 2 decimals; Java `BigDecimal`; DB `NUMERIC(19,2)`; currency `"LKR"` only for now. Validate amounts in Java with `BigDecimal` and `@Digits(integer = 17, fraction = 2)`, never with floating-point maths.
 - Paging: `page` (0-based), `size` (default 20, max 100); response `{content, page, size, totalElements, totalPages}`.
-- Status codes: `200`, `201` (+`Location`), `400` validation, `401` unauthenticated, `403` not owner, `404` not found, `409` conflict, `422` business rule, `423` locked, `429` rate limited, `503` downstream unavailable.
+- Status codes: `200`, `201` (+`Location`), `400` validation, `401` unauthenticated (`UNAUTHENTICATED`; failed login is `AUTH_FAILED`), `403` not owner (`FORBIDDEN`), `404` not found, `409` conflict, `413` body too large (`PAYLOAD_TOO_LARGE`), `422` business rule, `429` rate limited, `503` downstream unavailable.
 - **The OpenAPI files in `contracts/openapi/` are the contract.** Implementation must match them exactly; a mismatch is a bug. Changing a contract requires human approval and updating the YAML in the same PR.
 
 ### 7.3 Configuration

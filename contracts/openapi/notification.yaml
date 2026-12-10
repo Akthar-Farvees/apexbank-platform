@@ -289,7 +289,6 @@ components:
           - IDEMPOTENCY_KEY_REUSED
           - UNAUTHENTICATED
           - AUTH_FAILED
-          - AUTH_LOCKED
           - FORBIDDEN
           - NOT_FOUND
           - CONFLICT

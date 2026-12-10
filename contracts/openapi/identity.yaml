@@ -79,8 +79,8 @@ paths:
       tags:
       - auth
       summary: Log in and obtain an access token
-      description: Limited to 5 requests per minute per client IP. Failures never reveal whether the email exists
-        through the status code.
+      description: Limited to 5 requests per minute per client IP. A wrong password, an unknown email and a locked
+        account all return the same 401 AUTH_FAILED response.
       security: []
       requestBody:
         required: true
@@ -109,8 +109,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '401':
-          description: '`AUTH_FAILED`: wrong email or password. `AUTH_LOCKED`: the account is locked for 15 minutes
-            after 5 consecutive failures.'
+          description: '`AUTH_FAILED`: wrong email or password.'
           content:
             application/problem+json:
               schema:
@@ -203,6 +202,7 @@ components:
           minLength: 10
           maxLength: 72
           writeOnly: true
+          description: At most 72 characters and at most 72 bytes in UTF-8 (BCrypt limit).
           pattern: ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*$
         fullName:
           type: string
@@ -233,6 +233,7 @@ components:
           minLength: 1
           maxLength: 72
           writeOnly: true
+          description: At most 72 characters and at most 72 bytes in UTF-8 (BCrypt limit).
       additionalProperties: false
     TokenResponse:
       type: object
@@ -313,7 +314,6 @@ components:
           - IDEMPOTENCY_KEY_REUSED
           - UNAUTHENTICATED
           - AUTH_FAILED
-          - AUTH_LOCKED
           - FORBIDDEN
           - NOT_FOUND
           - CONFLICT
