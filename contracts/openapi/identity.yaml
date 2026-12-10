@@ -1,0 +1,351 @@
+openapi: 3.0.3
+info:
+  title: ApexBank Identity API
+  version: 1.0.0
+  description: Registration, login and public signing keys.
+  license:
+    name: Coursework use only
+servers:
+- url: http://localhost:8080
+  description: API gateway (local)
+tags:
+- name: auth
+  description: Registration and login
+- name: keys
+  description: JWT public keys
+security:
+- bearerAuth: []
+paths:
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      tags:
+      - auth
+      summary: Register a user
+      description: 'Email is stored lowercase and must be unique. No Location header: users have no read endpoint.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              email: nimal.perera@example.com
+              password: <10+ chars, A-z, 0-9>
+              fullName: Nimal Perera
+      responses:
+        '201':
+          description: User created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+              example:
+                userId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: '`CONFLICT`: the request conflicts with the current state.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: '`PAYLOAD_TOO_LARGE`: the request body is larger than 1 MB (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags:
+      - auth
+      summary: Log in and obtain an access token
+      description: Limited to 5 requests per minute per client IP. Failures never reveal whether the email exists
+        through the status code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: nimal.perera@example.com
+              password: <your password>
+      responses:
+        '200':
+          description: Authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                accessToken: <jwt>
+                tokenType: Bearer
+                expiresIn: 900
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`AUTH_FAILED`: wrong email or password. `AUTH_LOCKED`: the account is locked for 15 minutes
+            after 5 consecutive failures.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: '`PAYLOAD_TOO_LARGE`: the request body is larger than 1 MB (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      tags:
+      - keys
+      summary: Public JSON Web Key Set
+      security: []
+      responses:
+        '200':
+          description: Public keys only.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JwkSet'
+              example:
+                keys:
+                - kty: RSA
+                  use: sig
+                  alg: RS256
+                  kid: apexbank-local-1
+                  n: <base64url modulus>
+                  e: AQAB
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+      - email
+      - password
+      - fullName
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          minLength: 10
+          maxLength: 72
+          writeOnly: true
+          pattern: ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*$
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+      additionalProperties: false
+    RegisterResponse:
+      type: object
+      required:
+      - userId
+      properties:
+        userId:
+          type: string
+          format: uuid
+    LoginRequest:
+      type: object
+      required:
+      - email
+      - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 72
+          writeOnly: true
+      additionalProperties: false
+    TokenResponse:
+      type: object
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          enum:
+          - Bearer
+        expiresIn:
+          type: integer
+          description: Lifetime in seconds.
+    JwkSet:
+      type: object
+      required:
+      - keys
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required:
+            - kty
+            - use
+            - alg
+            - kid
+            - n
+            - e
+            properties:
+              kty:
+                type: string
+                enum:
+                - RSA
+              use:
+                type: string
+                enum:
+                - sig
+              alg:
+                type: string
+                enum:
+                - RS256
+              kid:
+                type: string
+              n:
+                type: string
+              e:
+                type: string
+    ProblemDetail:
+      type: object
+      required:
+      - title
+      - status
+      - errorCode
+      - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errorCode:
+          type: string
+          enum:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_REUSED
+          - UNAUTHENTICATED
+          - AUTH_FAILED
+          - AUTH_LOCKED
+          - FORBIDDEN
+          - NOT_FOUND
+          - CONFLICT
+          - PAYLOAD_TOO_LARGE
+          - SELF_TRANSFER
+          - RECIPIENT_NOT_FOUND
+          - INSUFFICIENT_FUNDS
+          - RATE_LIMITED
+          - INTERNAL_ERROR
+          - DOWNSTREAM_UNAVAILABLE
+        correlationId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      description: RFC 9457 Problem Details with ApexBank extensions.
+      example:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: Request validation failed
+        errorCode: VALIDATION_FAILED
+        correlationId: b3f1c2a4-5d6e-4f70-8a91-0b1c2d3e4f50
+        fieldErrors:
+        - field: amount
+          message: must be at least 0.01

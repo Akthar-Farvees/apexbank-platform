@@ -1,0 +1,457 @@
+openapi: 3.0.3
+info:
+  title: ApexBank Customer API
+  version: 1.0.0
+  description: Customer profile and simulated KYC.
+  license:
+    name: Coursework use only
+servers:
+- url: http://localhost:8080
+  description: API gateway (local)
+tags:
+- name: customers
+  description: Own profile and KYC
+- name: internal
+  description: Not routed by the API gateway
+security:
+- bearerAuth: []
+paths:
+  /api/v1/customers/me:
+    put:
+      operationId: upsertMyProfile
+      tags:
+      - customers
+      summary: Create or update my profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileRequest'
+            example:
+              fullName: Nimal Perera
+              phone: '+94771234567'
+              nic: 912345678V
+              address: 12 Temple Road, Nugegoda
+      responses:
+        '200':
+          description: Saved profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerProfile'
+              example:
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                fullName: Nimal Perera
+                phone: '+94771234567'
+                nic: 912345678V
+                address: 12 Temple Road, Nugegoda
+                kycStatus: NOT_SUBMITTED
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: '`PAYLOAD_TOO_LARGE`: the request body is larger than 1 MB (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    get:
+      operationId: getMyProfile
+      tags:
+      - customers
+      summary: Get my profile
+      responses:
+        '200':
+          description: Profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerProfile'
+              example:
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                fullName: Nimal Perera
+                phone: '+94771234567'
+                nic: 912345678V
+                address: 12 Temple Road, Nugegoda
+                kycStatus: NOT_SUBMITTED
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: '`NOT_FOUND`: the resource does not exist.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/customers/me/kyc:
+    post:
+      operationId: submitKyc
+      tags:
+      - customers
+      summary: Submit KYC (simulated verification)
+      description: VERIFIED only when documentType is NIC and documentNumber is a valid NIC equal to the profile
+        NIC; otherwise REJECTED. A profile must exist first (404).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KycRequest'
+            example:
+              documentType: NIC
+              documentNumber: 912345678V
+      responses:
+        '200':
+          description: Verification outcome. REJECTED is a successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycResponse'
+              example:
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                kycStatus: VERIFIED
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: '`NOT_FOUND`: the resource does not exist.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: '`PAYLOAD_TOO_LARGE`: the request body is larger than 1 MB (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /internal/v1/customers/{customerId}:
+    servers:
+    - url: http://customer-service:8082
+      description: Service-to-service only
+    get:
+      operationId: getCustomerInternal
+      tags:
+      - internal
+      summary: KYC summary for a service
+      description: Not routed by the API gateway. The caller forwards the originating user's bearer token. The token
+        subject must equal customerId.
+      parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+      responses:
+        '200':
+          description: Summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerSummary'
+              example:
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                fullName: Nimal Perera
+                kycStatus: VERIFIED
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: '`NOT_FOUND`: the resource does not exist.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ProfileRequest:
+      type: object
+      required:
+      - fullName
+      - phone
+      - nic
+      - address
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        phone:
+          type: string
+          pattern: ^\+94\d{9}$
+        nic:
+          type: string
+          pattern: ^([0-9]{9}[vVxX]|[0-9]{12})$
+        address:
+          type: string
+          minLength: 1
+          maxLength: 250
+      additionalProperties: false
+    CustomerProfile:
+      type: object
+      required:
+      - customerId
+      - fullName
+      - phone
+      - nic
+      - address
+      - kycStatus
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        phone:
+          type: string
+          pattern: ^\+94\d{9}$
+        nic:
+          type: string
+          pattern: ^([0-9]{9}[vVxX]|[0-9]{12})$
+        address:
+          type: string
+          minLength: 1
+          maxLength: 250
+        kycStatus:
+          type: string
+          enum:
+          - NOT_SUBMITTED
+          - VERIFIED
+          - REJECTED
+    KycRequest:
+      type: object
+      required:
+      - documentType
+      - documentNumber
+      properties:
+        documentType:
+          type: string
+          enum:
+          - NIC
+          - PASSPORT
+        documentNumber:
+          type: string
+          minLength: 1
+          maxLength: 20
+      additionalProperties: false
+    KycResponse:
+      type: object
+      required:
+      - customerId
+      - kycStatus
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        kycStatus:
+          type: string
+          enum:
+          - NOT_SUBMITTED
+          - VERIFIED
+          - REJECTED
+    CustomerSummary:
+      type: object
+      required:
+      - customerId
+      - fullName
+      - kycStatus
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        kycStatus:
+          type: string
+          enum:
+          - NOT_SUBMITTED
+          - VERIFIED
+          - REJECTED
+    ProblemDetail:
+      type: object
+      required:
+      - title
+      - status
+      - errorCode
+      - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errorCode:
+          type: string
+          enum:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_REUSED
+          - UNAUTHENTICATED
+          - AUTH_FAILED
+          - AUTH_LOCKED
+          - FORBIDDEN
+          - NOT_FOUND
+          - CONFLICT
+          - PAYLOAD_TOO_LARGE
+          - SELF_TRANSFER
+          - RECIPIENT_NOT_FOUND
+          - INSUFFICIENT_FUNDS
+          - RATE_LIMITED
+          - INTERNAL_ERROR
+          - DOWNSTREAM_UNAVAILABLE
+        correlationId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      description: RFC 9457 Problem Details with ApexBank extensions.
+      example:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: Request validation failed
+        errorCode: VALIDATION_FAILED
+        correlationId: b3f1c2a4-5d6e-4f70-8a91-0b1c2d3e4f50
+        fieldErrors:
+        - field: amount
+          message: must be at least 0.01
