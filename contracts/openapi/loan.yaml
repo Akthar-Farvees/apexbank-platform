@@ -33,7 +33,7 @@ paths:
           type: string
           minLength: 1
           maxLength: 100
-        example: pay-2026-12-10-000123
+        example: loan-app-2026-12-10-000123
       requestBody:
         required: true
         content:
@@ -46,7 +46,8 @@ paths:
               purpose: Festival season stock
       responses:
         '201':
-          description: Application recorded with its decision (approved or rejected).
+          description: Application recorded with its decision (approved or rejected). A replay with the same Idempotency-Key
+            and body returns the same loan.
           content:
             application/json:
               schema:
@@ -298,6 +299,7 @@ components:
           type: number
           multipleOf: 0.01
           minimum: 0.01
+          maximum: 10000000.0
         termMonths:
           type: integer
           minimum: 1
@@ -422,7 +424,6 @@ components:
           - IDEMPOTENCY_KEY_REUSED
           - UNAUTHENTICATED
           - AUTH_FAILED
-          - AUTH_LOCKED
           - FORBIDDEN
           - NOT_FOUND
           - CONFLICT

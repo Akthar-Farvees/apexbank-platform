@@ -1,0 +1,9 @@
+# Redocly lint configuration. Per-operation exceptions are in .redocly.lint-ignore.yaml.
+extends:
+  - recommended
+
+rules:
+  # Coursework: there is no licence URL
+  info-license-strict: off
+  # The contracts deliberately name the local gateway (localhost) as the server
+  no-server-example.com: off
