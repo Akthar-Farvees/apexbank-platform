@@ -1,0 +1,700 @@
+openapi: 3.0.3
+info:
+  title: ApexBank Payment API
+  version: 1.0.0
+  description: Wallets, double-entry ledger, transfers and disbursements.
+  license:
+    name: Coursework use only
+servers:
+- url: http://localhost:8080
+  description: API gateway (local)
+tags:
+- name: wallets
+  description: Own wallet
+- name: payments
+  description: P2P transfers
+- name: internal
+  description: Not routed by the API gateway
+security:
+- bearerAuth: []
+paths:
+  /api/v1/wallets/me:
+    get:
+      operationId: getMyWallet
+      tags:
+      - wallets
+      summary: Get my wallet (created with balance 0.00 if missing)
+      responses:
+        '200':
+          description: Wallet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+              example:
+                walletId: 2a3b4c5d-6e7f-4809-9a1b-2c3d4e5f6071
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                balance: 40000.0
+                currency: LKR
+                createdAt: '2026-12-10T09:30:00Z'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/wallets/me/transactions:
+    get:
+      operationId: listMyTransactions
+      tags:
+      - wallets
+      summary: My ledger history
+      parameters:
+      - name: page
+        in: query
+        description: 0-based page index.
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        description: Page size.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Page of ledger entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPage'
+              example:
+                content:
+                - transactionId: 3b4c5d6e-7f80-491a-ab2c-3d4e5f607182
+                  type: TRANSFER
+                  direction: DEBIT
+                  amount: 10000.0
+                  currency: LKR
+                  referenceId: 9b8a7c6d-5e4f-4321-a0b9-c8d7e6f5a4b3
+                  createdAt: '2026-12-10T09:30:00Z'
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/payments:
+    post:
+      operationId: createPayment
+      tags:
+      - payments
+      summary: Send money to another customer
+      description: 409 is returned when concurrent updates still conflict after the bounded retries.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Client-chosen key. The same key with the same body replays the stored response; the same key
+          with a different body is rejected.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+        example: pay-2026-12-10-000123
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+            example:
+              recipientCustomerId: 1f4b9d2e-8a3c-4b5f-9e6a-2d7c8b9a0f11
+              amount: 10000.0
+              currency: LKR
+              note: Shared rent
+      responses:
+        '201':
+          description: Transfer completed (also returned on idempotent replay).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+              example:
+                paymentId: 9b8a7c6d-5e4f-4321-a0b9-c8d7e6f5a4b3
+                senderCustomerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                recipientCustomerId: 1f4b9d2e-8a3c-4b5f-9e6a-2d7c8b9a0f11
+                amount: 10000.0
+                currency: LKR
+                note: Shared rent
+                status: COMPLETED
+                createdAt: '2026-12-10T09:30:00Z'
+          headers:
+            Location:
+              description: URI of the created resource.
+              schema:
+                type: string
+                format: uri-reference
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input. `IDEMPOTENCY_KEY_REQUIRED`: the Idempotency-Key
+            header is missing.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: '`CONFLICT`: the request conflicts with the current state.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: '`PAYLOAD_TOO_LARGE`: the request body is larger than 1 MB (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '422':
+          description: '`SELF_TRANSFER`: the recipient is the sender. `RECIPIENT_NOT_FOUND`: the recipient has no
+            wallet. `INSUFFICIENT_FUNDS`: the debited wallet balance is too low. `IDEMPOTENCY_KEY_REUSED`: the key
+            was already used with a different body.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/payments/{paymentId}:
+    get:
+      operationId: getPayment
+      tags:
+      - payments
+      summary: Get a payment (sender or recipient only)
+      parameters:
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 9b8a7c6d-5e4f-4321-a0b9-c8d7e6f5a4b3
+      responses:
+        '200':
+          description: Payment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+              example:
+                paymentId: 9b8a7c6d-5e4f-4321-a0b9-c8d7e6f5a4b3
+                senderCustomerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                recipientCustomerId: 1f4b9d2e-8a3c-4b5f-9e6a-2d7c8b9a0f11
+                amount: 10000.0
+                currency: LKR
+                note: Shared rent
+                status: COMPLETED
+                createdAt: '2026-12-10T09:30:00Z'
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: '`NOT_FOUND`: the resource does not exist.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /internal/v1/disbursements:
+    servers:
+    - url: http://payment-service:8084
+      description: Service-to-service only
+    post:
+      operationId: createDisbursement
+      tags:
+      - internal
+      summary: Disburse an approved loan
+      description: 'Not routed by the API gateway. The caller forwards the originating user''s bearer token. The
+        token subject must equal customerId. No Location header: disbursements have no read endpoint.'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Client-chosen key. The same key with the same body replays the stored response; the same key
+          with a different body is rejected.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+        example: loan-5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisbursementRequest'
+            example:
+              loanId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+              customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+              amount: 50000.0
+              currency: LKR
+      responses:
+        '201':
+          description: Loan pool debited, customer wallet credited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Disbursement'
+              example:
+                disbursementId: 4c5d6e7f-8091-4a2b-bc3d-4e5f60718293
+                loanId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                amount: 50000.0
+                currency: LKR
+                status: COMPLETED
+                createdAt: '2026-12-10T09:30:00Z'
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input. `IDEMPOTENCY_KEY_REQUIRED`: the Idempotency-Key
+            header is missing.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: '`CONFLICT`: the request conflicts with the current state.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '422':
+          description: '`INSUFFICIENT_FUNDS`: the debited wallet balance is too low. `IDEMPOTENCY_KEY_REUSED`: the
+            key was already used with a different body.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Wallet:
+      type: object
+      required:
+      - walletId
+      - customerId
+      - balance
+      - currency
+      - createdAt
+      properties:
+        walletId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        balance:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+        currency:
+          type: string
+          enum:
+          - LKR
+        createdAt:
+          type: string
+          format: date-time
+    Transaction:
+      type: object
+      required:
+      - transactionId
+      - type
+      - direction
+      - amount
+      - currency
+      - referenceId
+      - createdAt
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - TRANSFER
+          - DISBURSEMENT
+        direction:
+          type: string
+          enum:
+          - DEBIT
+          - CREDIT
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+        currency:
+          type: string
+          enum:
+          - LKR
+        referenceId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    TransactionPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    PaymentRequest:
+      type: object
+      required:
+      - recipientCustomerId
+      - amount
+      - currency
+      properties:
+        recipientCustomerId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+          maximum: 200000.0
+        currency:
+          type: string
+          enum:
+          - LKR
+        note:
+          type: string
+          maxLength: 140
+      additionalProperties: false
+    Payment:
+      type: object
+      required:
+      - paymentId
+      - senderCustomerId
+      - recipientCustomerId
+      - amount
+      - currency
+      - status
+      - createdAt
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        senderCustomerId:
+          type: string
+          format: uuid
+        recipientCustomerId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+          maximum: 200000.0
+        currency:
+          type: string
+          enum:
+          - LKR
+        note:
+          type: string
+        status:
+          type: string
+          enum:
+          - COMPLETED
+        createdAt:
+          type: string
+          format: date-time
+    DisbursementRequest:
+      type: object
+      required:
+      - loanId
+      - customerId
+      - amount
+      - currency
+      properties:
+        loanId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+        currency:
+          type: string
+          enum:
+          - LKR
+      additionalProperties: false
+    Disbursement:
+      type: object
+      required:
+      - disbursementId
+      - loanId
+      - customerId
+      - amount
+      - currency
+      - status
+      - createdAt
+      properties:
+        disbursementId:
+          type: string
+          format: uuid
+        loanId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+        currency:
+          type: string
+          enum:
+          - LKR
+        status:
+          type: string
+          enum:
+          - COMPLETED
+        createdAt:
+          type: string
+          format: date-time
+    ProblemDetail:
+      type: object
+      required:
+      - title
+      - status
+      - errorCode
+      - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errorCode:
+          type: string
+          enum:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_REUSED
+          - UNAUTHENTICATED
+          - AUTH_FAILED
+          - AUTH_LOCKED
+          - FORBIDDEN
+          - NOT_FOUND
+          - CONFLICT
+          - PAYLOAD_TOO_LARGE
+          - SELF_TRANSFER
+          - RECIPIENT_NOT_FOUND
+          - INSUFFICIENT_FUNDS
+          - RATE_LIMITED
+          - INTERNAL_ERROR
+          - DOWNSTREAM_UNAVAILABLE
+        correlationId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      description: RFC 9457 Problem Details with ApexBank extensions.
+      example:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: Request validation failed
+        errorCode: VALIDATION_FAILED
+        correlationId: b3f1c2a4-5d6e-4f70-8a91-0b1c2d3e4f50
+        fieldErrors:
+        - field: amount
+          message: must be at least 0.01

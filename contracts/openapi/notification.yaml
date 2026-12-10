@@ -1,0 +1,327 @@
+openapi: 3.0.3
+info:
+  title: ApexBank Notification API
+  version: 1.0.0
+  description: Customer notifications and append-only audit trail.
+  license:
+    name: Coursework use only
+servers:
+- url: http://localhost:8080
+  description: API gateway (local)
+tags:
+- name: notifications
+  description: Own notifications
+- name: internal
+  description: Not routed by the API gateway
+security:
+- bearerAuth: []
+paths:
+  /internal/v1/notifications:
+    servers:
+    - url: http://notification-service:8085
+      description: Service-to-service only
+    post:
+      operationId: createNotification
+      tags:
+      - internal
+      summary: Record and send a notification
+      description: 'Not routed by the API gateway. The caller forwards the originating user''s bearer token. The
+        token subject must equal customerId. No Location header: there is no single-notification read endpoint.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationRequest'
+            example:
+              customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+              type: LOAN_APPROVED
+              title: Loan approved
+              message: Your loan of LKR 50,000.00 was approved.
+              referenceId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+      responses:
+        '201':
+          description: Notification and audit record stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+              example:
+                notificationId: c4d5e6f7-1234-4a5b-9c8d-7e6f5a4b3c2d
+                customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                type: LOAN_APPROVED
+                title: Loan approved
+                message: Your loan of LKR 50,000.00 was approved.
+                referenceId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+                createdAt: '2026-12-10T09:30:00Z'
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/notifications/me:
+    get:
+      operationId: listMyNotifications
+      tags:
+      - notifications
+      summary: My notifications, newest first
+      parameters:
+      - name: page
+        in: query
+        description: 0-based page index.
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        description: Page size.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Page of notifications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+              example:
+                content:
+                - notificationId: c4d5e6f7-1234-4a5b-9c8d-7e6f5a4b3c2d
+                  customerId: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                  type: LOAN_APPROVED
+                  title: Loan approved
+                  message: Your loan of LKR 50,000.00 was approved.
+                  referenceId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+                  createdAt: '2026-12-10T09:30:00Z'
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    NotificationRequest:
+      type: object
+      required:
+      - customerId
+      - type
+      - title
+      - message
+      - referenceId
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - LOAN_APPROVED
+          - LOAN_REJECTED
+          - LOAN_DISBURSED
+          - PAYMENT_SENT
+          - PAYMENT_RECEIVED
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+        referenceId:
+          type: string
+          format: uuid
+      additionalProperties: false
+    Notification:
+      type: object
+      required:
+      - notificationId
+      - customerId
+      - type
+      - title
+      - message
+      - referenceId
+      - createdAt
+      properties:
+        notificationId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - LOAN_APPROVED
+          - LOAN_REJECTED
+          - LOAN_DISBURSED
+          - PAYMENT_SENT
+          - PAYMENT_RECEIVED
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+        referenceId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    NotificationPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    ProblemDetail:
+      type: object
+      required:
+      - title
+      - status
+      - errorCode
+      - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errorCode:
+          type: string
+          enum:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_REUSED
+          - UNAUTHENTICATED
+          - AUTH_FAILED
+          - AUTH_LOCKED
+          - FORBIDDEN
+          - NOT_FOUND
+          - CONFLICT
+          - PAYLOAD_TOO_LARGE
+          - SELF_TRANSFER
+          - RECIPIENT_NOT_FOUND
+          - INSUFFICIENT_FUNDS
+          - RATE_LIMITED
+          - INTERNAL_ERROR
+          - DOWNSTREAM_UNAVAILABLE
+        correlationId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      description: RFC 9457 Problem Details with ApexBank extensions.
+      example:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: Request validation failed
+        errorCode: VALIDATION_FAILED
+        correlationId: b3f1c2a4-5d6e-4f70-8a91-0b1c2d3e4f50
+        fieldErrors:
+        - field: amount
+          message: must be at least 0.01

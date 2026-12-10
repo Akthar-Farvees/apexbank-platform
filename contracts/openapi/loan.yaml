@@ -1,0 +1,460 @@
+openapi: 3.0.3
+info:
+  title: ApexBank Loan API
+  version: 1.0.0
+  description: Micro-loan applications and decisions.
+  license:
+    name: Coursework use only
+servers:
+- url: http://localhost:8080
+  description: API gateway (local)
+tags:
+- name: loans
+  description: Own loan applications
+security:
+- bearerAuth: []
+paths:
+  /api/v1/loans:
+    post:
+      operationId: applyForLoan
+      tags:
+      - loans
+      summary: Apply for a loan
+      description: Business rejections are returned as 201 with decision REJECTED and decisionReasons (KYC_NOT_VERIFIED,
+        AMOUNT_OUT_OF_RANGE outside 5,000.00-100,000.00 LKR, EXISTING_ACTIVE_LOAN). termMonths outside 1-24 is a
+        400. If disbursement fails the loan is returned as DISBURSEMENT_PENDING and retried.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Client-chosen key. The same key with the same body replays the stored response; the same key
+          with a different body is rejected.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+        example: pay-2026-12-10-000123
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanRequest'
+            example:
+              amount: 50000.0
+              termMonths: 6
+              purpose: Festival season stock
+      responses:
+        '201':
+          description: Application recorded with its decision (approved or rejected).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+              example:
+                loanId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+                amount: 50000.0
+                termMonths: 6
+                purpose: Festival season stock
+                status: DISBURSED
+                decision: APPROVED
+                decisionReasons: []
+                interestRateMonthly: 0.015
+                totalRepayable: 54500.0
+                monthlyInstallment: 9083.33
+                createdAt: '2026-12-10T09:30:00Z'
+          headers:
+            Location:
+              description: URI of the created resource.
+              schema:
+                type: string
+                format: uri-reference
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input. `IDEMPOTENCY_KEY_REQUIRED`: the Idempotency-Key
+            header is missing.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: '`PAYLOAD_TOO_LARGE`: the request body is larger than 1 MB (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '422':
+          description: '`IDEMPOTENCY_KEY_REUSED`: the key was already used with a different body.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    get:
+      operationId: listMyLoans
+      tags:
+      - loans
+      summary: List my loans
+      parameters:
+      - name: page
+        in: query
+        description: 0-based page index.
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: size
+        in: query
+        description: Page size.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Page of loans.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanPage'
+              example:
+                content:
+                - loanId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+                  amount: 50000.0
+                  termMonths: 6
+                  purpose: Festival season stock
+                  status: DISBURSED
+                  decision: APPROVED
+                  decisionReasons: []
+                  interestRateMonthly: 0.015
+                  totalRepayable: 54500.0
+                  monthlyInstallment: 9083.33
+                  createdAt: '2026-12-10T09:30:00Z'
+                page: 0
+                size: 20
+                totalElements: 1
+                totalPages: 1
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/loans/{loanId}:
+    get:
+      operationId: getLoan
+      tags:
+      - loans
+      summary: Get one of my loans
+      parameters:
+      - name: loanId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+      responses:
+        '200':
+          description: Loan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+              example:
+                loanId: 5a1d3c7b-2e4f-4a69-8b0c-9d8e7f6a5b4c
+                amount: 50000.0
+                termMonths: 6
+                purpose: Festival season stock
+                status: DISBURSED
+                decision: APPROVED
+                decisionReasons: []
+                interestRateMonthly: 0.015
+                totalRepayable: 54500.0
+                monthlyInstallment: 9083.33
+                createdAt: '2026-12-10T09:30:00Z'
+        '400':
+          description: '`VALIDATION_FAILED`: invalid or malformed input.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          description: '`UNAUTHENTICATED`: the bearer token is missing, invalid or expired.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: '`NOT_FOUND`: the resource does not exist.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          description: '`DOWNSTREAM_UNAVAILABLE`: a required service is unavailable or timed out.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoanRequest:
+      type: object
+      required:
+      - amount
+      - termMonths
+      - purpose
+      properties:
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 24
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 200
+      additionalProperties: false
+    Loan:
+      type: object
+      required:
+      - loanId
+      - amount
+      - termMonths
+      - purpose
+      - status
+      - decision
+      - decisionReasons
+      - createdAt
+      properties:
+        loanId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          multipleOf: 0.01
+          minimum: 0.01
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 24
+        purpose:
+          type: string
+        status:
+          type: string
+          enum:
+          - SUBMITTED
+          - APPROVED
+          - REJECTED
+          - DISBURSEMENT_PENDING
+          - DISBURSED
+        decision:
+          type: string
+          enum:
+          - APPROVED
+          - REJECTED
+        decisionReasons:
+          type: array
+          items:
+            type: string
+            enum:
+            - KYC_NOT_VERIFIED
+            - AMOUNT_OUT_OF_RANGE
+            - EXISTING_ACTIVE_LOAN
+        interestRateMonthly:
+          type: number
+          description: Flat monthly rate, e.g. 0.015.
+        totalRepayable:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+        monthlyInstallment:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+    LoanPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Loan'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    ProblemDetail:
+      type: object
+      required:
+      - title
+      - status
+      - errorCode
+      - correlationId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        errorCode:
+          type: string
+          enum:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_REUSED
+          - UNAUTHENTICATED
+          - AUTH_FAILED
+          - AUTH_LOCKED
+          - FORBIDDEN
+          - NOT_FOUND
+          - CONFLICT
+          - PAYLOAD_TOO_LARGE
+          - SELF_TRANSFER
+          - RECIPIENT_NOT_FOUND
+          - INSUFFICIENT_FUNDS
+          - RATE_LIMITED
+          - INTERNAL_ERROR
+          - DOWNSTREAM_UNAVAILABLE
+        correlationId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      description: RFC 9457 Problem Details with ApexBank extensions.
+      example:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: Request validation failed
+        errorCode: VALIDATION_FAILED
+        correlationId: b3f1c2a4-5d6e-4f70-8a91-0b1c2d3e4f50
+        fieldErrors:
+        - field: amount
+          message: must be at least 0.01
