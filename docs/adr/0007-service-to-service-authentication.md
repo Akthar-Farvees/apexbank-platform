@@ -1,0 +1,41 @@
+# ADR-0007: Authenticate service-to-service calls with short-lived service tokens
+
+- **Status:** Proposed
+- **Date:** 2026-12-10
+
+## Context
+
+Most internal calls happen during a customer's request and can forward the customer's JWT. Two cannot: the disbursement retry job has no request, and payment-service must notify a recipient who is not the caller.
+
+## Decision Drivers
+
+- Background work must authenticate without storing customer tokens
+- Least privilege: a service can do only what it needs
+- No hardcoded secrets
+- Runs on a laptop in Phase 1 and on ECS later
+
+## Considered Options
+
+1. **Forwarded user token only**
+2. **Service tokens** (client credentials, issued by identity-service)
+3. **Mutual TLS** between services
+4. **Trust the network** (no authentication on internal calls)
+
+| | Forwarded user token | Service tokens | mTLS | Trust the network |
+|---|---|---|---|---|
+| Works for background jobs | No, token expires and would have to be stored | Yes | Yes | Yes |
+| Per-operation permission | Customer ownership only | Scopes | Identity only, authorisation built separately | None |
+| Operational effort | Low | Medium | High: certificates and rotation | None |
+| If one service is compromised | Limited to current users' tokens | Limited to its scopes | Limited to its identity | Everything is open |
+
+## Decision Outcome
+
+Chosen: **service tokens**, together with forwarded user tokens where a customer is present. identity-service issues RS256 tokens with `sub = svc:<clientId>`, a `scope` list and a 5-minute lifetime. loan-service may disburse and send notifications; payment-service may only send notifications. Public `/api/v1` endpoints reject service tokens, and internal paths are not routed by the gateway.
+
+## Consequences
+
+- Client secrets must be managed: git-ignored `.env` locally, Secrets Manager in the cloud (see [ADR-0005](0005-secrets-manager-and-iam-task-roles.md)).
+- A leaked loan-service secret allows disbursements to any customer until it is rotated, because the scope is not tied to one loan. Network isolation and audit records limit and reveal this.
+- identity-service becomes a dependency of background work. Cached tokens cover only short outages.
+- Idempotency for disbursements is scoped to the customer, not the caller, so a user-token call and a service-token retry cannot pay twice.
+- Basic credentials travel unencrypted on the local network; TLS between services is a later hardening step, where mTLS can be reconsidered.

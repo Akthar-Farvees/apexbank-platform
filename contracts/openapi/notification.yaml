@@ -25,8 +25,9 @@ paths:
       tags:
       - internal
       summary: Record and send a notification
-      description: 'Not routed by the API gateway. The caller forwards the originating user''s bearer token. The
-        token subject must equal customerId. No Location header: there is no single-notification read endpoint.'
+      description: 'Not routed by the API gateway. Allowed with a user token whose subject equals customerId, or
+        a service token with scope notifications:send. No Location header: there is no single-notification read
+        endpoint.'
       requestBody:
         required: true
         content:
@@ -67,7 +68,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          description: '`FORBIDDEN`: not allowed: another customer''s resource, or a service token without the required
+            scope.'
           content:
             application/problem+json:
               schema:
@@ -162,6 +164,8 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: User tokens (sub = customer UUID) on /api/v1. Internal operations state which service scopes
+        they also accept.
   schemas:
     NotificationRequest:
       type: object

@@ -103,7 +103,7 @@ Also create `contracts/README.md` describing the gateway route table (`AGENTS.md
 ### Task 0.5 — Architecture Decision Records (drafts for the team to rewrite)
 **Branch:** `docs/p0-adrs`
 Create `docs/adr/README.md` (index) and these ADRs in MADR format (Context, Decision Drivers, Considered Options, Decision Outcome, Consequences, Status: **Proposed**), each linked to the scenario's problems (3,000% spikes, thread/pool exhaustion, RPO 0, 99.99%, sub-second latency, no hardcoded secrets):
-- `0001-hosting-ecs-fargate.md` — Amazon ECS on Fargate vs AWS App Runner vs Amazon EC2 (IaaS) vs EKS; scaling, operations, cost, shared responsibility.
+- `0001-hosting-ecs-fargate.md` — Amazon ECS on Fargate vs Amazon ECS Express Mode vs Amazon EC2 (IaaS) vs EKS; scaling, operations, cost, shared responsibility.
 - `0002-database-per-service.md` — database per service on RDS PostgreSQL vs shared schema.
 - `0003-communication-sync-then-async.md` — synchronous REST in Phase 1 with Resilience4j and idempotency; transactional outbox + SNS/SQS in Phase 5; why P2P payments stay synchronous.
 - `0004-infrastructure-as-code-terraform.md` — Terraform vs CloudFormation vs AWS CDK (Java).
@@ -156,7 +156,7 @@ Implement everything in `AGENTS.md` Section 7.1:
 ### Task 1.2 — Local infrastructure
 **Branch:** `feat/p1-local-infra`
 - `scripts/gen-jwt-keys.sh` — generates an RSA 2048 key pair (PKCS#8 private, X.509 public) into `deploy/local/secrets/` with `chmod 600` on the private key; refuses to overwrite unless `--force`.
-- `deploy/local/.env.example` — every variable used anywhere (`POSTGRES_PASSWORD`, `IDENTITY_DB_PASSWORD`, `CUSTOMER_DB_PASSWORD`, `LOAN_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `JWT_KEY_ID`, service URLs, etc.) with obviously fake values like `change-me-locally`.
+- `deploy/local/.env.example` — every variable used anywhere (`POSTGRES_PASSWORD`, `IDENTITY_DB_PASSWORD`, `CUSTOMER_DB_PASSWORD`, `LOAN_DB_PASSWORD`, `PAYMENT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `JWT_KEY_ID`, `LOAN_SERVICE_CLIENT_SECRET`, `PAYMENT_SERVICE_CLIENT_SECRET`, service URLs including `IDENTITY_SERVICE_URL`, etc.) with obviously fake values like `change-me-locally`.
 - `deploy/local/postgres/init/01-create-databases.sh` — creates `identity_db`, `customer_db`, `loan_db`, `payment_db`, `notification_db`, each with its own user/password from env vars; each user owns only its database; revoke `CONNECT` on other databases from `PUBLIC`.
 - `deploy/local/docker-compose.yml` — Postgres only for now (services are added in their tasks), health check, named volume, port `127.0.0.1:5432:5432`.
 - `scripts/check-ledger.sh` — runs (via `docker compose exec postgres psql`) a query that lists ledger transactions where debits ≠ credits or entry count ≠ 2, and prints `UNBALANCED: <n>`; exits non-zero if n > 0. (The table will exist after Task 1.7.)
@@ -178,7 +178,8 @@ Implement `AGENTS.md` 6.1 exactly as in `contracts/openapi/identity.yaml`:
 - `JwtKeyProvider` loading the RSA key pair from `apexbank.jwt.private-key`/`public-key` (PEM string, preferred) or `*-location` (file), with `apexbank.jwt.key-id`; fail fast at startup if missing.
 - Token issuing via `NimbusJwtEncoder` with claims from `AGENTS.md` 6.1; TTL from `apexbank.jwt.ttl` (default 15m).
 - `GET /.well-known/jwks.json` returning only the public key.
-- Security config: register/login/JWKS/health public; everything else authenticated; stateless; CSRF disabled with a comment explaining why.
+- `POST /internal/v1/service-tokens` (HTTP Basic, 5-minute tokens, clients and scopes per `AGENTS.md` 6.1); client secrets from env vars, BCrypt hashes only, fail fast if missing. Tests: valid credentials give the right `sub` and `scope`; wrong secret and unknown client → `401 AUTH_FAILED`.
+- Security config: register/login/JWKS/health public; service-tokens HTTP Basic only; everything else authenticated; stateless; CSRF disabled with a comment explaining why.
 - Dockerfile per `AGENTS.md` 9.1; add the service to Compose with env vars and the mounted PEM files.
 - Tests: unit (password policy, lockout logic, claims), `@WebMvcTest` (validation errors, 401, 409), Testcontainers IT (register → login → token verifies against JWKS; lockout after 5 failures; tokens contain no sensitive data).
 
@@ -227,10 +228,10 @@ Implement `AGENTS.md` 6.2 per `customer.yaml`:
 **Branch:** `feat/p1-notification-service`
 Implement `AGENTS.md` 6.5 per `notification.yaml`:
 - Flyway: `notification(...)`, `audit_record(... payload JSONB ...)`, and a trigger function that raises an exception on `UPDATE` or `DELETE` of `audit_record`.
-- `POST /internal/v1/notifications` (sub must equal `customerId`), `GET /api/v1/notifications/me` (paged, newest first).
+- `POST /internal/v1/notifications` (user `sub` equals `customerId`, or scope `notifications:send`), `GET /api/v1/notifications/me` (paged, newest first).
 - `AuditArchive` interface with a database implementation; simulated channel logs a masked message.
 - Dockerfile + Compose entry.
-- Tests: ownership, paging, IT proving `UPDATE`/`DELETE` on `audit_record` fail.
+- Tests: valid scope accepted, wrong scope → `403`, user token for another customer → `403`, service token on `/api/v1/notifications/me` → `401`; paging, IT proving `UPDATE`/`DELETE` on `audit_record` fail.
 
 **Acceptance criteria**
 - [ ] `./mvnw -B verify -pl services/notification-service -am` passes, coverage ≥ 70%
@@ -245,13 +246,15 @@ Implement `AGENTS.md` 6.4 per `payment.yaml`:
 - Flyway: `wallet`, `ledger_transaction`, `ledger_entry`, `idempotency_record`, constraints (`CHECK balance >= 0` for customer wallets, enum checks, FKs, unique `(idempotency_key, caller_id)`), indexes, and the seeded `SYSTEM` wallet `LOAN_POOL` with `100000000.00`.
 - `LedgerService` that posts exactly one DEBIT + one CREDIT per transaction and updates both balances in one `@Transactional` method; optimistic locking (`@Version`) with up to 3 retries.
 - `IdempotencyService`: required header, SHA-256 hash of the canonical request body, store response in the same transaction, replay on same key + same hash, `422 IDEMPOTENCY_KEY_REUSED` on mismatch; scheduled purge after 24 h.
-- Endpoints: wallets (`/me`, `/me/transactions`), payments (create, get), internal disbursements (sub must equal `customerId`).
+- Endpoints: wallets (`/me`, `/me/transactions`), payments (create, get), internal disbursements (user `sub` equals `customerId`, or scope `payments:disburse`; idempotency `caller_id` = body `customerId`; unique disbursement `reference_id`).
+- Cached service token (refreshed before expiry) for post-commit notifications.
 - Business rules: limits from `@ConfigurationProperties`, `SELF_TRANSFER`, `RECIPIENT_NOT_FOUND`, `INSUFFICIENT_FUNDS`.
-- `PaymentEventPublisher` interface; HTTP implementation calling notification-service in an `AFTER_COMMIT` listener (forward the user's JWT; failures logged only).
+- `PaymentEventPublisher` interface; HTTP implementation calling notification-service in an `AFTER_COMMIT` listener (use the service token; failures logged only).
 - Dockerfile + Compose entry.
 - Tests (mandatory):
   - Unit: posting rules, limits, rounding at boundaries (0.01, 200,000.00), hash canonicalization.
   - IT: transfer success; insufficient funds leaves balances unchanged; idempotent replay returns the same `paymentId` and debits once; key reuse with a different body → `422`; disbursement idempotency with `loan-<id>`.
+  - Auth ITs: scope `payments:disburse` accepted; wrong scope → `403`; user token for another customer → `403`; user-token disbursement followed by a service-token retry with the same key pays once.
   - **Concurrency IT:** 20 parallel transfers of 1,000.00 from a wallet holding 10,000.00 → exactly 10 succeed, final balance 0.00, never negative, every transaction balanced.
 
 **Acceptance criteria**
@@ -263,14 +266,14 @@ Implement `AGENTS.md` 6.4 per `payment.yaml`:
 ### Task 1.8 — loan-service
 **Branch:** `feat/p1-loan-service`
 Implement `AGENTS.md` 6.3 per `loan.yaml`:
-- Flyway: `loan(id, customer_id, amount, term_months, purpose, interest_rate_monthly, total_repayable, monthly_installment, status, decision_reasons, idempotency_key, request_hash, created_at, updated_at, version)` with checks; unique `(customer_id, idempotency_key)` so a replayed application returns the same loan; same key with a different body → `422 IDEMPOTENCY_KEY_REUSED`.
+- Flyway: `loan(id, customer_id, amount, term_months, purpose, interest_rate_monthly, total_repayable, monthly_installment, status, decision_reasons, idempotency_key, request_hash, created_at, updated_at, version)` with checks; unique `(customer_id, idempotency_key)` so a replayed application returns the same loan; partial unique index on `(customer_id) WHERE status IN ('SUBMITTED','APPROVED','DISBURSEMENT_PENDING','DISBURSED')`, whose violation yields a `REJECTED` loan with `EXISTING_ACTIVE_LOAN`; same key with a different body → `422 IDEMPOTENCY_KEY_REUSED`.
 - `LoanScoringService` implementing rules 1–5 from `@ConfigurationProperties("apexbank.loan")`.
 - `CustomerClient` (GET internal customer → KYC status) and `PaymentClient` (POST internal disbursement with `Idempotency-Key: loan-<loanId>`), both `RestClient` + Resilience4j retry/circuit breaker/timeouts, forwarding JWT and correlation ID.
-- Flow: decide → commit `APPROVED`/`REJECTED` → (if approved) disburse → `DISBURSED` or `DISBURSEMENT_PENDING`; `@Scheduled` retry of pending disbursements every 30 s.
+- Flow: decide → commit `APPROVED`/`REJECTED` → (if approved) disburse → `DISBURSED` or `DISBURSEMENT_PENDING`; `@Scheduled` job every 30 s retrying `DISBURSEMENT_PENDING` loans and `APPROVED` loans whose `updated_at` is older than 60 s. The job uses a cached service token (refreshed before expiry); the inline call forwards the user JWT.
 - `LoanEventPublisher` interface; HTTP implementation calling notification-service (`LOAN_APPROVED`/`LOAN_REJECTED`; `LOAN_DISBURSED` is sent by payment-service).
 - Endpoints: create (idempotent), get by id (owner only → `403`), list mine (paged).
 - Dockerfile + Compose entry.
-- Tests: every scoring rule and boundary (4,999.99 / 5,000.00 / 100,000.00 / 100,000.01), interest maths, WireMock ITs for customer/payment success, payment-service down (→ `DISBURSEMENT_PENDING`, then retry job disburses once it recovers), idempotent replay, ownership `403`.
+- Tests: every scoring rule and boundary (4,999.99 / 5,000.00 / 100,000.00 / 100,000.01), interest maths, WireMock ITs for customer/payment success, payment-service down (→ `DISBURSEMENT_PENDING`, then retry job disburses once it recovers), a stale `APPROVED` loan (older than 60 s) is disbursed once while a fresh one is left alone, idempotent replay, ownership `403`, the retry job sends a service token, and a **concurrency IT**: parallel applications from one customer give exactly one non-rejected loan, the others `REJECTED` with `EXISTING_ACTIVE_LOAN`.
 
 **Acceptance criteria**
 - [ ] `./mvnw -B verify -pl services/loan-service -am` passes, coverage ≥ 70%

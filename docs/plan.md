@@ -68,7 +68,7 @@ Every choice below is serverless or managed, so the team spends its time on the 
 
 | Brief / rubric names | AWS equivalent in this plan |
 | --- | --- |
-| Azure Container Apps / Azure App Service | Amazon ECS on AWS Fargate (AWS App Runner as the simpler alternative) |
+| Azure Container Apps / Azure App Service | Amazon ECS on AWS Fargate (Amazon ECS Express Mode as the simpler alternative) |
 | IaaS VMs | Amazon EC2 |
 | Azure Key Vault | AWS Secrets Manager (secrets) + AWS KMS (keys) |
 | GitHub Actions / Azure DevOps | GitHub Actions with OIDC to AWS IAM |
@@ -101,7 +101,7 @@ The payment path (gateway, identity, payment) is the hot path during salary days
 1. Assign owners per area (for example: services, pipeline, AWS/IaC, security, data/DR, observability/report). Every rubric criterion should have one named owner.
 2. Create a GitHub repository (public if you want free SonarQube Cloud) with `main` protected: pull requests required, at least one review, status checks required.
 3. Create the Maven multi-module skeleton: parent `pom.xml`, a `common` module (DTOs, error model, security helpers) and one empty module per service. `mvn verify` must pass.
-4. Write Architecture Decision Records (ADRs) in `docs/adr/`: one page each for ECS Fargate vs App Runner vs EC2, database per service, synchronous vs asynchronous calls, Terraform, and Secrets Manager with IAM task roles. These become report material for criterion 1.
+4. Write Architecture Decision Records (ADRs) in `docs/adr/`: one page each for ECS Fargate vs ECS Express Mode vs EC2, database per service, synchronous vs asynchronous calls, Terraform, and Secrets Manager with IAM task roles. These become report material for criterion 1.
 5. Write the API contracts (OpenAPI) for the golden path endpoints before writing code, so services can be built in parallel.
 6. Open the AWS account. New accounts get $100 in credits at sign-up and can earn up to $100 more; the Free plan lasts up to 6 months and does not include every service, so pick the Paid plan (credits still apply) and rely on the budget guardrails below. If OUSL provides AWS Academy Learner Lab instead, check its limits first: it restricts creating IAM roles, which Phase 3 needs.
 7. Secure the account: MFA on the root user and never use it again; create team users in IAM Identity Center; no long-lived IAM access keys anywhere.
@@ -434,7 +434,7 @@ Budget alerts come from AWS Budgets (Phase 0) and Cost Anomaly Detection.
 **Report structure (mirrors the deliverables, then the rubric)**
 
 1. Introduction, scenario problems (thread exhaustion, pool timeouts, payment failures), and the cloud choice with the Azure-to-AWS mapping table.
-2. Deliverable 1 – Microservice and hosting architecture: decomposition, diagram, ECS Fargate vs App Runner vs EC2 comparison, scaling parameters and spike-test results.
+2. Deliverable 1 – Microservice and hosting architecture: decomposition, diagram, ECS Fargate vs ECS Express Mode vs EC2 comparison, scaling parameters and spike-test results.
 3. Deliverable 2 – DevSecOps pipeline: diagram, each stage and its gate, proof of the failing pull requests, OIDC deployment.
 4. Deliverable 3 – Security and secrets: Secrets Manager retrieval flow, IAM task roles, KMS, IAM policy table, network isolation, Shared Responsibility table.
 5. Data management and resilience: S3 storage classes, outbox and SNS/SQS, RTO/RPO table with measured values, RPO = 0 trade-off.
@@ -469,7 +469,7 @@ Every phrase in each "Excellent" descriptor maps to something built and somethin
 | --- | --- | --- | --- | --- | --- |
 | 1. Architecture (25%) | Comprehensive decomposition into Spring Boot REST APIs | Six Spring Boot services | Phase 1 | Service table, OpenAPI pages, decomposition diagram | – |
 |  | PaaS / container services | ECS on Fargate | Phase 3 | ECS console, Terraform | – |
-|  | Clear rationale | ADRs, Fargate vs App Runner vs EC2 | Phase 0 | ADRs, comparison table | – |
+|  | Clear rationale | ADRs, Fargate vs ECS Express Mode vs EC2 | Phase 0 | ADRs, comparison table | – |
 |  | Holds under scenario load | Service Auto Scaling, multi-AZ tasks | Phases 3, 6 | Scaling parameter table, spike test results, task-count chart | Minor gaps in scaling parameters |
 | 2. DevSecOps (25%) | Maven build | GitHub Actions + Maven | Phase 2 | Workflow run | – |
 |  | SonarQube code scanning | SonarQube quality gate | Phase 2 | Quality gate, failed PR | Only basic security scanning |

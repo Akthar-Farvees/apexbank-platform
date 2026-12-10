@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: ApexBank Identity API
   version: 1.0.0
-  description: Registration, login and public signing keys.
+  description: Registration, login, service tokens and public signing keys.
   license:
     name: Coursework use only
 servers:
@@ -13,6 +13,8 @@ tags:
   description: Registration and login
 - name: keys
   description: JWT public keys
+- name: internal
+  description: Not routed by the API gateway
 security:
 - bearerAuth: []
 paths:
@@ -109,7 +111,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '401':
-          description: '`AUTH_FAILED`: wrong email or password.'
+          description: '`AUTH_FAILED`: wrong credentials.'
           content:
             application/problem+json:
               schema:
@@ -178,12 +180,54 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+  /internal/v1/service-tokens:
+    servers:
+    - url: http://identity-service:8081
+      description: Service-to-service only
+    post:
+      operationId: createServiceToken
+      tags:
+      - internal
+      summary: Issue a service token (client credentials)
+      description: 'Not routed by the API gateway. HTTP Basic with clientId and clientSecret; no request body. Claims:
+        iss apexbank-identity, aud apexbank-api, sub svc:<clientId>, scope (array), exp 5 minutes, same kid and
+        keys as user tokens. Clients: loan-service (payments:disburse, notifications:send), payment-service (notifications:send).'
+      responses:
+        '200':
+          description: Token issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                accessToken: <jwt>
+                tokenType: Bearer
+                expiresIn: 300
+        '401':
+          description: '`AUTH_FAILED`: wrong credentials.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          description: '`INTERNAL_ERROR`: unexpected server error.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+      - basicAuth: []
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: User tokens (sub = customer UUID) on /api/v1. Internal operations state which service scopes
+        they also accept.
+    basicAuth:
+      type: http
+      scheme: basic
   schemas:
     RegisterRequest:
       type: object

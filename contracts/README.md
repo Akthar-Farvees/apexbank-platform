@@ -4,7 +4,7 @@ The files in `openapi/` are the contract (OpenAPI 3.0.3). Implementation must ma
 
 | File | Endpoints |
 |---|---|
-| `identity.yaml` | 3 |
+| `identity.yaml` | 4 |
 | `customer.yaml` | 4 |
 | `loan.yaml` | 3 |
 | `payment.yaml` | 5 |
@@ -32,6 +32,17 @@ Gateway behaviour on every routed request:
 - Rate limits: 20 req/s per JWT `sub` (burst 40); login 5 req/min per client IP. Exceeded: `429` with `Retry-After`.
 - Downstream timeouts: connect 2 s, response 5 s (`503 DOWNSTREAM_UNAVAILABLE`).
 - Request body limit 1 MB (`413 PAYLOAD_TOO_LARGE`).
+
+## Authentication of internal endpoints
+
+| Endpoint | Accepts |
+|---|---|
+| `POST /internal/v1/service-tokens` | HTTP Basic client credentials |
+| `GET /internal/v1/customers/{customerId}` | User token for that customer |
+| `POST /internal/v1/disbursements` | User token for that customer, or scope `payments:disburse` |
+| `POST /internal/v1/notifications` | User token for that customer, or scope `notifications:send` |
+
+Public `/api/v1/**` endpoints accept user tokens only.
 
 ## Golden path to endpoints
 
