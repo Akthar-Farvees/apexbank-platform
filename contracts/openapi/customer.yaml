@@ -262,7 +262,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: '`FORBIDDEN`: the resource belongs to another customer.'
+          description: '`FORBIDDEN`: not allowed: another customer''s resource, or a service token without the required
+            scope.'
           content:
             application/problem+json:
               schema:
@@ -285,6 +286,8 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: User tokens (sub = customer UUID) on /api/v1. Internal operations state which service scopes
+        they also accept.
   schemas:
     ProfileRequest:
       type: object

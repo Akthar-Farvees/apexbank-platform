@@ -56,10 +56,11 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
   - Use placeholders **without default values** for secrets so the app fails fast: `password: ${PAYMENT_DB_PASSWORD}`.
   - Non-secret settings may have defaults: `${CUSTOMER_SERVICE_URL:http://localhost:8082}`.
   - Local secret values live only in `deploy/local/.env` and `deploy/local/secrets/` — both are git-ignored. Commit `deploy/local/.env.example` with dummy placeholders only.
+  - Service client secrets (`LOAN_SERVICE_CLIENT_SECRET`, `PAYMENT_SERVICE_CLIENT_SECRET`) have no defaults, are at most 72 bytes (BCrypt) and appear in `.env.example` only as dummy placeholders.
   - Test-only keys/passwords must be generated at test runtime (e.g., generate an RSA key pair in the test) or come from Testcontainers — never committed.
 - **Never log** passwords, JWTs, Authorization headers, full NIC numbers, full phone numbers or full account/wallet numbers. Mask them (e.g., `*******123V`, `+9477****567`).
-- **Authentication:** every service except identity's public endpoints is an OAuth2 resource server validating RS256 JWTs (signature via JWKS, issuer, audience, expiry).
-- **Authorization:** always check resource ownership (the JWT `sub` must own the resource). Return `403` when an authenticated user accesses another customer's resource.
+- **Authentication:** every service except identity's public endpoints is an OAuth2 resource server validating RS256 JWTs (signature via JWKS, issuer, audience, expiry). The one exception is `POST /internal/v1/service-tokens` on identity-service, authenticated with HTTP Basic. **Public `/api/v1/**` endpoints accept user tokens only:** a service token (`sub` starting `svc:`) gets `401 UNAUTHENTICATED` at the gateway and at the service.
+- **Authorization:** always check resource ownership (the JWT `sub` must own the resource), except where an internal endpoint explicitly accepts a service scope (6.4, 6.5). Return `403` when an authenticated user accesses another customer's resource.
 - **Passwords:** BCrypt (strength 12). Generic error on failed login (do not reveal whether the email exists). Lock the account for 15 minutes after 5 consecutive failed logins.
 - **Input validation:** Bean Validation on every request DTO; reject unknown/invalid values with `400`.
 - **No wildcard CORS**, no `permitAll()` on business endpoints, no disabled CSRF reasoning comments missing (CSRF can be disabled because APIs are stateless bearer-token APIs — state this in a comment).
@@ -210,6 +211,10 @@ Public endpoints (routed by gateway without JWT):
 - `POST /api/v1/auth/login` — body `{email, password}` → `200 {accessToken, tokenType:"Bearer", expiresIn}`. Lockout after 5 failures for 15 min. A locked account gets `401 AUTH_FAILED`, identical to a wrong password; log the lock reason internally only.
 - `GET /.well-known/jwks.json` — public JWK set (RSA public key with `kid`).
 
+Internal endpoint (not routed by the gateway):
+- `POST /internal/v1/service-tokens` — HTTP Basic (`clientId`, `clientSecret`), no body → `200 {accessToken, tokenType:"Bearer", expiresIn}`. JWT claims `iss=apexbank-identity`, `aud=apexbank-api`, `sub=svc:<clientId>`, `scope` (array), `iat`, `exp` (5 min), `jti`; same `kid` and keys as user tokens. Wrong credentials → `401 AUTH_FAILED`.
+- Registered at startup from env vars: `loan-service` (`payments:disburse`, `notifications:send`), `payment-service` (`notifications:send`). Only BCrypt hashes are kept (memory or DB); secrets are compared with BCrypt (also run a dummy comparison for unknown clients). Never log client secrets or Basic headers.
+
 JWT format: RS256, header `kid`; claims `iss=apexbank-identity`, `aud=apexbank-api`, `sub=<userId>`, `roles=["CUSTOMER"]`, `iat`, `exp` (15 min, configurable), `jti`.
 Keys: property `apexbank.jwt.private-key` (PEM string) takes precedence; else `apexbank.jwt.private-key-location` (e.g., `file:/run/secrets/jwt-private.pem`). Same for public key, plus `apexbank.jwt.key-id`. (Phase 3 will supply the PEM string from Secrets Manager with no code change.)
 
@@ -232,11 +237,11 @@ Scoring rules (all values in `@ConfigurationProperties("apexbank.loan")`):
 1. KYC must be `VERIFIED` (fetched from customer-service) → else `REJECTED` with reason `KYC_NOT_VERIFIED`.
 2. `5,000.00 ≤ amount ≤ 100,000.00` LKR → else `REJECTED` with `AMOUNT_OUT_OF_RANGE`.
 3. `1 ≤ termMonths ≤ 24` → else `400` validation error.
-4. No other loan in status `DISBURSEMENT_PENDING` or `DISBURSED` → else `REJECTED` with `EXISTING_ACTIVE_LOAN`.
+4. No other loan in status `SUBMITTED`, `APPROVED`, `DISBURSEMENT_PENDING` or `DISBURSED` → else `REJECTED` with `EXISTING_ACTIVE_LOAN`. Enforced in the database too, by a partial unique index on `loan(customer_id) WHERE status IN (` those four `)`; a violation of that index is turned into a `REJECTED` loan with `EXISTING_ACTIVE_LOAN` (saved in a new transaction), never a 500.
 5. Flat interest 1.5% per month: `totalRepayable = amount × (1 + 0.015 × termMonths)`, `monthlyInstallment = totalRepayable / termMonths` (scale 2, `HALF_EVEN`).
 
 Status lifecycle: `SUBMITTED → APPROVED → DISBURSED`, or `SUBMITTED → REJECTED`, or `APPROVED → DISBURSEMENT_PENDING → DISBURSED` (retry).
-Disbursement (Phase 1, synchronous): after the APPROVED decision is committed, call payment-service `POST /internal/v1/disbursements` with `Idempotency-Key: loan-<loanId>`, wrapped in Resilience4j retry + circuit breaker + 3 s timeout. Success → `DISBURSED`. Failure → `DISBURSEMENT_PENDING`, and a `@Scheduled` job retries pending disbursements every 30 s (safe because the call is idempotent).
+Disbursement (Phase 1, synchronous): after the APPROVED decision is committed, call payment-service `POST /internal/v1/disbursements` with `Idempotency-Key: loan-<loanId>`, wrapped in Resilience4j retry + circuit breaker + 3 s timeout. Success → `DISBURSED`. Failure → `DISBURSEMENT_PENDING`, and a `@Scheduled` job runs every 30 s and retries loans in `DISBURSEMENT_PENDING`, plus loans in `APPROVED` whose `updated_at` is older than 60 seconds (safe because the `loan-<loanId>` Idempotency-Key prevents double payment). The inline call forwards the user's JWT; the scheduled job uses a service token (scope `payments:disburse`), cached and refreshed before expiry.
 Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implementation calls notification-service over HTTP (failures logged, never fail the loan). Phase 5 replaces it with the transactional outbox + SNS.
 
 ### 6.4 payment-service
@@ -245,7 +250,7 @@ Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implemen
 - `POST /api/v1/payments` — header `Idempotency-Key` (required), body `{recipientCustomerId, amount, currency:"LKR", note}` → `201 {paymentId, status:"COMPLETED", amount, ...}`.
   - `0.01 ≤ amount ≤ 200,000.00`; cannot pay yourself (`422 SELF_TRANSFER`); recipient wallet must exist (`422 RECIPIENT_NOT_FOUND`); insufficient balance → `422 INSUFFICIENT_FUNDS`.
 - `GET /api/v1/payments/{paymentId}` — sender or recipient only.
-- `POST /internal/v1/disbursements` — header `Idempotency-Key`; body `{loanId, customerId, amount, currency}`; caller's JWT `sub` must equal `customerId`. Debits the system loan-pool wallet, credits the customer's wallet (created if missing).
+- `POST /internal/v1/disbursements` — header `Idempotency-Key`; body `{loanId, customerId, amount, currency}`; allowed if the user JWT `sub` equals `customerId`, **or** the token has scope `payments:disburse` (else `403`). For this endpoint `idempotency_record.caller_id` is the body's `customerId`, **not** the token `sub`, so a user-token call and a service-token retry share one record; a unique index on `ledger_transaction(reference_id) WHERE type = 'DISBURSEMENT'` is the backstop. Debits the system loan-pool wallet, credits the customer's wallet (created if missing).
 
 **Ledger model (double-entry, mandatory):**
 - `wallet(id, customer_id UNIQUE NULL, type CUSTOMER|SYSTEM, currency, balance NUMERIC(19,2), version, created_at)`
@@ -260,7 +265,7 @@ Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implemen
 - Table `idempotency_record(idempotency_key, caller_id, request_hash, response_status, response_body, created_at)`, unique on `(idempotency_key, caller_id)`, written in the **same transaction** as the ledger change.
 - Missing header → `400 IDEMPOTENCY_KEY_REQUIRED`. Same key + same request hash → return the stored response (same `paymentId`, no second debit). Same key + different body → `422 IDEMPOTENCY_KEY_REUSED`.
 - Records older than 24 h may be purged by a scheduled job.
-After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notification-service (`PAYMENT_SENT` to sender, `PAYMENT_RECEIVED` to recipient, `LOAN_DISBURSED` for disbursements) via a `PaymentEventPublisher` interface; failures are logged and never roll back the payment.
+After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notification-service (`PAYMENT_SENT` to sender, `PAYMENT_RECEIVED` to recipient, `LOAN_DISBURSED` for disbursements) via a `PaymentEventPublisher` interface, using a cached service token refreshed before expiry (the sender's token could not notify the recipient); failures are logged and never roll back the payment.
 
 ### 6.5 notification-service
 - `POST /internal/v1/notifications` — `{customerId, type, title, message, referenceId}`; stores a notification and an audit record; "sends" by logging a masked message (simulated SMS/email channel).
@@ -268,7 +273,7 @@ After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notif
 - Types: `LOAN_APPROVED`, `LOAN_REJECTED`, `LOAN_DISBURSED`, `PAYMENT_SENT`, `PAYMENT_RECEIVED`.
 - `audit_record(id, event_type, customer_id, reference_id, payload JSONB, occurred_at)` is **append-only**: no update/delete endpoints, and a Flyway-created trigger that raises an error on `UPDATE` or `DELETE`.
 - Write audit records through an `AuditArchive` interface (Phase 1: database; Phase 5: S3 with Object Lock).
-- Internal endpoint auth: requires a valid JWT whose `sub` equals the `customerId` in the body (callers forward the originating user's token).
+- Internal endpoint auth: allowed if the user JWT `sub` equals the `customerId` in the body, **or** the token has scope `notifications:send` (else `403`). loan-service forwards the user's token during a request and uses a service token from its scheduled job; payment-service always uses a service token.
 
 ### 6.6 api-gateway
 - Routes:
@@ -297,6 +302,7 @@ Framework-light shared code used by the five servlet services:
 - `CorrelationIdFilter` (servlet) — reads/creates `X-Correlation-Id`, puts it into the SLF4J MDC as `correlationId`, echoes it in the response, and a `ClientHttpRequestInterceptor` that forwards it (plus the `Authorization` header) on outbound `RestClient` calls.
 - `Money` helpers (scale 2, `RoundingMode.HALF_EVEN`, currency `LKR`) and masking utilities for NIC/phone/IDs.
 - `CurrentUser` helper to read the JWT `sub` and roles; `OwnershipGuard` for owner checks.
+- Service-token client (cache, refresh before expiry) for outbound calls; the interceptor must not overwrite an `Authorization` header that is already set. Map the `scope` claim to authorities, and reject service tokens on `/api/v1/**`.
 - Shared resource-server defaults (issuer/audience validators) exposed as Spring `@AutoConfiguration` so each service gets them by depending on `common`.
 
 ### 7.2 API style
@@ -333,7 +339,7 @@ Framework-light shared code used by the five servlet services:
 
 ### 7.5 Inter-service calls (Phase 1)
 - Through `client/` interfaces with `RestClient` implementations, timeouts (connect 2 s, read 3 s), Resilience4j retry (max 3, exponential backoff, **only for idempotent calls or calls carrying an Idempotency-Key**) and a circuit breaker.
-- Forward the caller's `Authorization` header and `X-Correlation-Id`.
+- Forward the caller's `Authorization` header and `X-Correlation-Id`, except where a service token is specified (6.3–6.5). Scheduled jobs create their own correlation ID.
 - Map downstream failures to `503 DOWNSTREAM_UNAVAILABLE`, never leak stack traces.
 
 ### 7.6 Logging
