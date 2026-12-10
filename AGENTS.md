@@ -35,14 +35,14 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 
 1. **Read first:** this file, `docs/plan.md` (the current phase), the relevant OpenAPI contract in `contracts/openapi/`, and existing code in the module you will touch.
 2. **Plan before coding:** for any task larger than a small fix, write a short plan (files to create/change, tests to add) in your first message, then execute it.
-3. **One task = one branch = one pull request.** Branch names: `<type>/p<phase>-<scope>`, e.g. `feat/p1-identity-service`, `chore/p0-maven-skeleton`, `docs/p0-adrs`.
-4. **Never commit to `main` directly. Never merge your own PR.** A human reviews and merges.
-5. **Commits:** Conventional Commits — `feat(payment): add idempotent transfers`, `test(loan): cover scoring rules`, `chore(build): add jacoco`, `docs(adr): add ADR-0003`.
+3. **One task = one branch = one pull request.** Branch names: `<type>/p<phase>-<scope>`, e.g. `feat/p1-identity-service`, `chore/p0-maven-skeleton`, `docs/p0-adrs`. The human creates the branch.
+4. **Standing Git rule: the agent never runs git commands that change state** (no `add`, `commit`, `checkout`, `switch`, `branch`, `merge`, `rebase`, `reset`, `stash`, `pull`, `push`, `tag`, etc.) **and never opens or merges pull requests.** Read-only commands (`status`, `diff`, `log`, `grep`, `check-ignore`) are allowed. Instead, the agent suggests the branch name, commit message and PR description; the human runs them, reviews and merges. This overrides any task prompt that says otherwise.
+5. **Commits:** suggested messages follow Conventional Commits — `feat(payment): add idempotent transfers`, `test(loan): cover scoring rules`, `chore(build): add jacoco`, `docs(adr): add ADR-0003`.
 6. **Before you say a task is done**, run and pass:
    - `./mvnw -B verify` (all modules, includes tests and coverage checks)
    - any task-specific verification listed in the task
    - `git grep -nIiE "(password|secret|private[_-]?key|BEGIN (RSA )?PRIVATE KEY|aws_access_key_id)\s*[:=]"` must show **no real secrets** (placeholders like `${DB_PASSWORD}` are fine)
-7. **Report at the end of every task:** what you built, files changed, commands you ran with results, anything skipped or uncertain, and follow-ups.
+7. **Report at the end of every task:** what you built, files changed, commands you ran with results, anything skipped or uncertain, follow-ups, and the suggested branch name, commit message and PR description.
 8. **Keep changes scoped.** Do not refactor unrelated modules. Do not reformat files you did not change.
 9. **Ask the human (do not guess) when:** a contract must change, a new third-party dependency is not in the approved list (Section 4), a rule in this file seems wrong, or a requirement is ambiguous.
 10. **Never** delete or weaken tests to make a build pass, never add `@Disabled` without a linked reason, never lower coverage thresholds.
@@ -74,20 +74,44 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Area | Choice |
 |---|---|
 | Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
-| Framework | Spring Boot — use the newest GA line that **Spring Cloud AWS officially supports** (check its compatibility table). If unsure, use **Spring Boot 3.5.x + Spring Cloud 2025.0.x + Spring Cloud AWS 3.4.x**. Pin exact versions as properties in the parent POM. |
+| Framework | **Spring Boot 4.0.10**, Spring Cloud **2025.1.5**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
 | Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
-| Web (services) | Spring Web MVC (`spring-boot-starter-web`) with virtual threads |
+| Web (services) | Spring Web MVC (`spring-boot-starter-webmvc`) with virtual threads |
 | Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |
-| Security | `spring-boot-starter-security`, `spring-boot-starter-oauth2-resource-server` (Nimbus JOSE for signing in identity-service) |
-| Persistence | Spring Data JPA, PostgreSQL 16, Flyway (`flyway-core` + `flyway-database-postgresql`) |
+| Security | `spring-boot-starter-security`, `spring-boot-starter-security-oauth2-resource-server` (Nimbus JOSE for signing in identity-service) |
+| Persistence | Spring Data JPA, PostgreSQL 16, Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`) |
 | Resilience | Resilience4j via `spring-cloud-starter-circuitbreaker-resilience4j` (retry, circuit breaker, timeouts) |
 | HTTP client | Spring `RestClient` (services); `WebClient` only inside the gateway |
 | API docs | springdoc-openapi (`springdoc-openapi-starter-webmvc-ui`; WebFlux variant in gateway) |
 | Rate limiting | In-memory token bucket in the gateway (Bucket4j allowed) |
-| Testing | JUnit 5, AssertJ, Mockito, Spring Boot Test, Testcontainers (PostgreSQL) with `@ServiceConnection`, WireMock for downstream HTTP, JaCoCo |
+| Testing | JUnit 6 (Jupiter API), AssertJ, Mockito, Spring Boot Test, Testcontainers 2.x (PostgreSQL) with `@ServiceConnection`, WireMock for downstream HTTP, JaCoCo |
 | E2E | Postman collection run with Newman |
 | Containers | Docker multi-stage builds, Docker Compose for local |
 | Later phases (do not add before their phase) | Spring Cloud AWS (Secrets Manager, SQS/SNS, S3), ADOT Java agent, Terraform, GitHub Actions |
+
+### Pinned versions
+
+| Component | Version | Managed by |
+|---|---|---|
+| Spring Boot | 4.0.10 | parent POM property |
+| Spring Cloud | 2025.1.5 (Gateway 5.0.5, CircuitBreaker 5.0.3, Resilience4j 2.3.0) | parent POM property |
+| Spring Cloud AWS | 4.2.2 | parent POM property |
+| Testcontainers | 2.0.5 | parent POM property |
+| springdoc-openapi | 3.0.3 (springdoc's matrix pairs Boot 4.0.x with 3.0.x) | parent POM property |
+| Bucket4j (`bucket4j_jdk17-core`) | 8.23.0 | parent POM property |
+| WireMock (`wiremock-standalone`) | 3.13.2 | parent POM property |
+| JaCoCo | 0.8.16 | parent POM property |
+| Maven (wrapper) | 3.9.16 (wrapper 3.3.4) | `.mvn/wrapper` |
+| compiler / surefire / failsafe plugins | 3.14.1 / 3.5.6 / 3.5.6 | parent POM property |
+
+### Spring Boot 4 changes to follow
+
+- **Modular starters:** use `spring-boot-starter-webmvc` (not `spring-boot-starter-web`), `spring-boot-starter-security-oauth2-resource-server`, `spring-boot-starter-flyway`, `spring-boot-starter-restclient`, and the matching test starters (e.g. `spring-boot-starter-webmvc-test`, `spring-boot-starter-security-test`, `spring-boot-starter-data-jpa-test`).
+- **Jackson 3:** packages are `tools.jackson.*` (annotations stay in `com.fasterxml.jackson.annotation`).
+- **Testcontainers 2.x:** artifacts are prefixed, e.g. `testcontainers-postgresql`, `testcontainers-junit-jupiter`.
+- **JUnit 6:** managed by the Boot BOM.
+
+> **Support window:** Spring Boot 4.0 OSS support ends **2026-12-31**. At the start of Phase 3, re-check the Boot line against the Spring Cloud AWS compatibility table before adding Spring Cloud AWS.
 
 **Approved extra libraries:** Bucket4j, WireMock, Testcontainers, springdoc-openapi, Resilience4j, Micrometer (comes with Actuator). Anything else needs human approval.
 **Do not use:** Lombok (use records/plain Java), field injection (`@Autowired` on fields), Spring Cloud Netflix (Eureka/Zuul/Hystrix), H2 for integration tests (use Testcontainers PostgreSQL).
