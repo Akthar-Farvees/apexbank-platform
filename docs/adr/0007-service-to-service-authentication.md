@@ -5,7 +5,7 @@
 
 ## Context
 
-Most internal calls happen during a customer's request and can forward the customer's JWT. Two cannot: the disbursement retry job has no request, and payment-service must notify a recipient who is not the caller.
+Some internal calls happen synchronously during a customer's request and can forward the customer's JWT. Others cannot or should not: the disbursement retry job has no request, payment-service must notify a recipient who is not the caller, and notifications run asynchronously, where holding a customer's token would be an unnecessary risk.
 
 ## Decision Drivers
 
@@ -30,7 +30,7 @@ Most internal calls happen during a customer's request and can forward the custo
 
 ## Decision Outcome
 
-Chosen: **service tokens**, together with forwarded user tokens where a customer is present. identity-service issues RS256 tokens with `sub = svc:<clientId>`, a `scope` list and a 5-minute lifetime. loan-service may disburse and send notifications; payment-service may only send notifications. Public `/api/v1` endpoints reject service tokens, and internal paths are not routed by the gateway.
+Chosen: **service tokens**. User tokens are forwarded only on inline synchronous calls (customer lookup and the first disbursement attempt); every notification and every background call uses a service token. The notification endpoint accepts only a service token with `notifications:send`, so a customer cannot create their own notification or audit records. identity-service issues RS256 tokens with `sub = svc:<clientId>`, a `scope` list and a 5-minute lifetime. loan-service may disburse and send notifications; payment-service may only send notifications. Public `/api/v1` endpoints reject service tokens, and internal paths are not routed by the gateway.
 
 ## Consequences
 

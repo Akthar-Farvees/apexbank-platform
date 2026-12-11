@@ -228,10 +228,10 @@ Implement `AGENTS.md` 6.2 per `customer.yaml`:
 **Branch:** `feat/p1-notification-service`
 Implement `AGENTS.md` 6.5 per `notification.yaml`:
 - Flyway: `notification(...)`, `audit_record(... payload JSONB ...)`, and a trigger function that raises an exception on `UPDATE` or `DELETE` of `audit_record`.
-- `POST /internal/v1/notifications` (user `sub` equals `customerId`, or scope `notifications:send`), `GET /api/v1/notifications/me` (paged, newest first).
+- `POST /internal/v1/notifications` (service token with scope `notifications:send` only), `GET /api/v1/notifications/me` (paged, newest first).
 - `AuditArchive` interface with a database implementation; simulated channel logs a masked message.
 - Dockerfile + Compose entry.
-- Tests: valid scope accepted, wrong scope → `403`, user token for another customer → `403`, service token on `/api/v1/notifications/me` → `401`; paging, IT proving `UPDATE`/`DELETE` on `audit_record` fail.
+- Tests: service token with `notifications:send` accepted; service token without that scope → `403`; user token (even for the same customer) → `403`; service token on `/api/v1/notifications/me` → `401`; paging, IT proving `UPDATE`/`DELETE` on `audit_record` fail.
 
 **Acceptance criteria**
 - [ ] `./mvnw -B verify -pl services/notification-service -am` passes, coverage ≥ 70%
@@ -249,12 +249,15 @@ Implement `AGENTS.md` 6.4 per `payment.yaml`:
 - Endpoints: wallets (`/me`, `/me/transactions`), payments (create, get), internal disbursements (user `sub` equals `customerId`, or scope `payments:disburse`; idempotency `caller_id` = body `customerId`; unique disbursement `reference_id`).
 - Cached service token (refreshed before expiry) for post-commit notifications.
 - Business rules: limits from `@ConfigurationProperties`, `SELF_TRANSFER`, `RECIPIENT_NOT_FOUND`, `INSUFFICIENT_FUNDS`.
-- `PaymentEventPublisher` interface; HTTP implementation calling notification-service in an `AFTER_COMMIT` listener (use the service token; failures logged only).
+- `PaymentEventPublisher` interface; HTTP implementation calling notification-service in an `AFTER_COMMIT` + `@Async` listener (bounded executor, MDC `TaskDecorator`, 2 s timeout, service token, failures logged only; `AGENTS.md` 6.4).
+- Disbursements: look up an existing `DISBURSEMENT` transaction for the `loanId` before posting and return it (same `201`) if `customerId`, amount and currency match, else `422`.
 - Dockerfile + Compose entry.
 - Tests (mandatory):
   - Unit: posting rules, limits, rounding at boundaries (0.01, 200,000.00), hash canonicalization.
   - IT: transfer success; insufficient funds leaves balances unchanged; idempotent replay returns the same `paymentId` and debits once; key reuse with a different body → `422`; disbursement idempotency with `loan-<id>`.
   - Auth ITs: scope `payments:disburse` accepted; wrong scope → `403`; user token for another customer → `403`; user-token disbursement followed by a service-token retry with the same key pays once.
+  - Disbursement replay after the idempotency record is deleted returns the original result and pays once; same `loanId` with a different customer or amount → `422`.
+  - A slow or down notification-service (WireMock) does not delay or fail the payment or disbursement response.
   - **Concurrency IT:** 20 parallel transfers of 1,000.00 from a wallet holding 10,000.00 → exactly 10 succeed, final balance 0.00, never negative, every transaction balanced.
 
 **Acceptance criteria**
@@ -269,11 +272,11 @@ Implement `AGENTS.md` 6.3 per `loan.yaml`:
 - Flyway: `loan(id, customer_id, amount, term_months, purpose, interest_rate_monthly, total_repayable, monthly_installment, status, decision_reasons, idempotency_key, request_hash, created_at, updated_at, version)` with checks; unique `(customer_id, idempotency_key)` so a replayed application returns the same loan; partial unique index on `(customer_id) WHERE status IN ('SUBMITTED','APPROVED','DISBURSEMENT_PENDING','DISBURSED')`, whose violation yields a `REJECTED` loan with `EXISTING_ACTIVE_LOAN`; same key with a different body → `422 IDEMPOTENCY_KEY_REUSED`.
 - `LoanScoringService` implementing rules 1–5 from `@ConfigurationProperties("apexbank.loan")`.
 - `CustomerClient` (GET internal customer → KYC status) and `PaymentClient` (POST internal disbursement with `Idempotency-Key: loan-<loanId>`), both `RestClient` + Resilience4j retry/circuit breaker/timeouts, forwarding JWT and correlation ID.
-- Flow: decide → commit `APPROVED`/`REJECTED` → (if approved) disburse → `DISBURSED` or `DISBURSEMENT_PENDING`; `@Scheduled` job every 30 s retrying `DISBURSEMENT_PENDING` loans and `APPROVED` loans whose `updated_at` is older than 60 s. The job uses a cached service token (refreshed before expiry); the inline call forwards the user JWT.
-- `LoanEventPublisher` interface; HTTP implementation calling notification-service (`LOAN_APPROVED`/`LOAN_REJECTED`; `LOAN_DISBURSED` is sent by payment-service).
+- Flow: decide → commit `APPROVED`/`REJECTED` → (if approved) disburse → `DISBURSED` or `DISBURSEMENT_PENDING`; `@Scheduled` job every 30 s retrying `DISBURSEMENT_PENDING` loans and `APPROVED` loans whose `updated_at` is older than 60 s. The job uses a cached service token (refreshed before expiry); the user JWT is forwarded only on the inline customer lookup and first disbursement attempt.
+- `LoanEventPublisher` interface; HTTP implementation calling notification-service (`LOAN_APPROVED`/`LOAN_REJECTED`; `LOAN_DISBURSED` is sent by payment-service). Calls are `@Async` (bounded executor, MDC `TaskDecorator`, 2 s timeout, always the cached service token with scope `notifications:send`, never the user's token; `AGENTS.md` 6.3).
 - Endpoints: create (idempotent), get by id (owner only → `403`), list mine (paged).
 - Dockerfile + Compose entry.
-- Tests: every scoring rule and boundary (4,999.99 / 5,000.00 / 100,000.00 / 100,000.01), interest maths, WireMock ITs for customer/payment success, payment-service down (→ `DISBURSEMENT_PENDING`, then retry job disburses once it recovers), a stale `APPROVED` loan (older than 60 s) is disbursed once while a fresh one is left alone, idempotent replay, ownership `403`, the retry job sends a service token, and a **concurrency IT**: parallel applications from one customer give exactly one non-rejected loan, the others `REJECTED` with `EXISTING_ACTIVE_LOAN`.
+- Tests: every scoring rule and boundary (4,999.99 / 5,000.00 / 100,000.00 / 100,000.01), interest maths, WireMock ITs for customer/payment success, payment-service down (→ `DISBURSEMENT_PENDING`, then retry job disburses once it recovers), a stale `APPROVED` loan (older than 60 s) is disbursed once while a fresh one is left alone, idempotent replay, ownership `403`, the retry job sends a service token, every notification call carries the service token and never the user's token, and a **concurrency IT**: parallel applications from one customer give exactly one non-rejected loan, the others `REJECTED` with `EXISTING_ACTIVE_LOAN`; a slow or down notification-service does not delay or fail the loan response or disbursement.
 
 **Acceptance criteria**
 - [ ] `./mvnw -B verify -pl services/loan-service -am` passes, coverage ≥ 70%
@@ -283,7 +286,7 @@ Implement `AGENTS.md` 6.3 per `loan.yaml`:
 
 ### Task 1.9 — Golden path E2E
 **Branch:** `test/p1-golden-path`
-- `tests/e2e/golden-path.postman_collection.json` implementing all 16 steps of `AGENTS.md` Section 10, with Postman test scripts asserting status codes, response fields and balances; unique emails per run; variables chained between requests.
+- `tests/e2e/golden-path.postman_collection.json` implementing all 16 steps of `AGENTS.md` Section 10 (step 14 polls notifications for up to 10 seconds), with Postman test scripts asserting status codes, response fields and balances; unique emails per run; variables chained between requests.
 - `tests/e2e/local.postman_environment.json` (`baseUrl=http://localhost:8080`).
 - `scripts/golden-path.sh`: waits until gateway health is `UP` (timeout 120 s), runs Newman (`npx newman` or the `postman/newman` Docker image), writes a JUnit/HTML report to `newman/` (git-ignored), then runs `scripts/check-ledger.sh`; exits non-zero on any failure.
 - Update `README.md` with the full local run instructions.

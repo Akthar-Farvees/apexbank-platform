@@ -40,7 +40,7 @@ Gateway behaviour on every routed request:
 | `POST /internal/v1/service-tokens` | HTTP Basic client credentials |
 | `GET /internal/v1/customers/{customerId}` | User token for that customer |
 | `POST /internal/v1/disbursements` | User token for that customer, or scope `payments:disburse` |
-| `POST /internal/v1/notifications` | User token for that customer, or scope `notifications:send` |
+| `POST /internal/v1/notifications` | Service token with scope `notifications:send` only (user token: `403`) |
 
 Public `/api/v1/**` endpoints accept user tokens only.
 

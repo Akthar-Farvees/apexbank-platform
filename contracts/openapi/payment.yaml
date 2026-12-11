@@ -344,7 +344,10 @@ paths:
       summary: Disburse an approved loan
       description: 'Not routed by the API gateway. Allowed with a user token whose subject equals customerId, or
         a service token with scope payments:disburse. Idempotency is scoped to customerId, so a retry with either
-        token type cannot pay twice. No Location header: disbursements have no read endpoint.'
+        token type cannot pay twice. If a disbursement already exists for loanId with the same customerId, amount
+        and currency, it is returned as the same 201 response and nothing is posted, even after the idempotency
+        record has been purged; different values give 422 IDEMPOTENCY_KEY_REUSED. No Location header: disbursements
+        have no read endpoint.'
       parameters:
       - name: Idempotency-Key
         in: header
