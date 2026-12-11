@@ -241,8 +241,8 @@ Scoring rules (all values in `@ConfigurationProperties("apexbank.loan")`):
 5. Flat interest 1.5% per month: `totalRepayable = amount × (1 + 0.015 × termMonths)`, `monthlyInstallment = totalRepayable / termMonths` (scale 2, `HALF_EVEN`).
 
 Status lifecycle: `SUBMITTED → APPROVED → DISBURSED`, or `SUBMITTED → REJECTED`, or `APPROVED → DISBURSEMENT_PENDING → DISBURSED` (retry).
-Disbursement (Phase 1, synchronous): after the APPROVED decision is committed, call payment-service `POST /internal/v1/disbursements` with `Idempotency-Key: loan-<loanId>`, wrapped in Resilience4j retry + circuit breaker + 3 s timeout. Success → `DISBURSED`. Failure → `DISBURSEMENT_PENDING`, and a `@Scheduled` job runs every 30 s and retries loans in `DISBURSEMENT_PENDING`, plus loans in `APPROVED` whose `updated_at` is older than 60 seconds (safe because the `loan-<loanId>` Idempotency-Key prevents double payment). The inline call forwards the user's JWT; the scheduled job uses a service token (scope `payments:disburse`), cached and refreshed before expiry.
-Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implementation calls notification-service over HTTP (failures logged, never fail the loan). Phase 5 replaces it with the transactional outbox + SNS.
+Disbursement (Phase 1, synchronous): after the APPROVED decision is committed, call payment-service `POST /internal/v1/disbursements` with `Idempotency-Key: loan-<loanId>`, wrapped in Resilience4j retry + circuit breaker + 3 s timeout. Success → `DISBURSED`. Failure → `DISBURSEMENT_PENDING`, and a `@Scheduled` job runs every 30 s and retries loans in `DISBURSEMENT_PENDING`, plus loans in `APPROVED` whose `updated_at` is older than 60 seconds (safe because the `loan-<loanId>` Idempotency-Key prevents double payment). The user's JWT is forwarded only on the inline synchronous calls (customer lookup and the first disbursement attempt); the scheduled job uses a service token (scope `payments:disburse`), cached and refreshed before expiry.
+Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implementation calls notification-service over HTTP (never delays or fails the loan). **Notifications are asynchronous:** `@Async` on a bounded executor (virtual threads with a concurrency bound and bounded queue; when full, log and drop — never run on or block the request thread). A `TaskDecorator` propagates the MDC/correlation ID. The notification call has a 2 s timeout, and failures are only logged. loan-service **always** sends notifications with its cached service token (scope `notifications:send`), refreshed before expiry; it never captures or holds the user's token for async work. Phase 5 replaces it with the transactional outbox + SNS.
 
 ### 6.4 payment-service
 - `GET /api/v1/wallets/me` — returns the caller's wallet; creates it (balance 0.00 LKR) if missing.
@@ -265,7 +265,9 @@ Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implemen
 - Table `idempotency_record(idempotency_key, caller_id, request_hash, response_status, response_body, created_at)`, unique on `(idempotency_key, caller_id)`, written in the **same transaction** as the ledger change.
 - Missing header → `400 IDEMPOTENCY_KEY_REQUIRED`. Same key + same request hash → return the stored response (same `paymentId`, no second debit). Same key + different body → `422 IDEMPOTENCY_KEY_REUSED`.
 - Records older than 24 h may be purged by a scheduled job.
-After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notification-service (`PAYMENT_SENT` to sender, `PAYMENT_RECEIVED` to recipient, `LOAN_DISBURSED` for disbursements) via a `PaymentEventPublisher` interface, using a cached service token refreshed before expiry (the sender's token could not notify the recipient); failures are logged and never roll back the payment.
+After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)` plus `@Async`), notify notification-service (`PAYMENT_SENT` to sender, `PAYMENT_RECEIVED` to recipient, `LOAN_DISBURSED` for disbursements) via a `PaymentEventPublisher` interface, using a cached service token refreshed before expiry (the sender's token could not notify the recipient); failures are logged and never roll back the payment. **Notifications are asynchronous:** `@Async` on a bounded executor (virtual threads with a concurrency bound and bounded queue; when full, log and drop — never run on or block the request thread). A `TaskDecorator` propagates the MDC/correlation ID. The notification call has a 2 s timeout, and failures are only logged.
+
+**One disbursement per loan:** `ledger_transaction.reference_id` = `loanId` for disbursements. After authorization, and before posting, look up an existing `DISBURSEMENT` transaction for the `loanId`. If it exists with the same `customerId`, amount and currency, return it as the same `201` response with no new posting and no new notification, whether or not the idempotency record still exists; if they differ → `422 IDEMPOTENCY_KEY_REUSED` (never reveal the other disbursement). If a concurrent insert hits the unique index, re-read in a new transaction and apply the same rule.
 
 ### 6.5 notification-service
 - `POST /internal/v1/notifications` — `{customerId, type, title, message, referenceId}`; stores a notification and an audit record; "sends" by logging a masked message (simulated SMS/email channel).
@@ -273,7 +275,7 @@ After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)`), notify notif
 - Types: `LOAN_APPROVED`, `LOAN_REJECTED`, `LOAN_DISBURSED`, `PAYMENT_SENT`, `PAYMENT_RECEIVED`.
 - `audit_record(id, event_type, customer_id, reference_id, payload JSONB, occurred_at)` is **append-only**: no update/delete endpoints, and a Flyway-created trigger that raises an error on `UPDATE` or `DELETE`.
 - Write audit records through an `AuditArchive` interface (Phase 1: database; Phase 5: S3 with Object Lock).
-- Internal endpoint auth: allowed if the user JWT `sub` equals the `customerId` in the body, **or** the token has scope `notifications:send` (else `403`). loan-service forwards the user's token during a request and uses a service token from its scheduled job; payment-service always uses a service token.
+- Internal endpoint auth: **only** a service token with scope `notifications:send`. A user token, or a service token without that scope, gets `403 FORBIDDEN`. loan-service and payment-service are the callers.
 
 ### 6.6 api-gateway
 - Routes:
@@ -413,7 +415,7 @@ Implemented as `tests/e2e/golden-path.postman_collection.json`, using unique ema
 11. A pays B 150,000.00 → `422 INSUFFICIENT_FUNDS`.
 12. Balances: A = 40,000.00, B = 10,000.00.
 13. B requests A's loan by ID → `403`.
-14. A's notifications include `LOAN_APPROVED`, `LOAN_DISBURSED`, `PAYMENT_SENT`; B's include `PAYMENT_RECEIVED`.
+14. Polling for up to 10 seconds (notifications are asynchronous; order not asserted), A's notifications include `LOAN_APPROVED`, `LOAN_DISBURSED`, `PAYMENT_SENT`; B's include `PAYMENT_RECEIVED`.
 15. `GET /internal/v1/customers/{id}` through the gateway → `404`.
 16. `scripts/check-ledger.sh` reports 0 unbalanced transactions.
 
