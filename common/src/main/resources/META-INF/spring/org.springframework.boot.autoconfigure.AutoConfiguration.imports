@@ -1,0 +1,3 @@
+lk.apexbank.common.config.CommonSecurityAutoConfiguration
+lk.apexbank.common.config.CommonWebAutoConfiguration
+lk.apexbank.common.config.ServiceTokenAutoConfiguration
