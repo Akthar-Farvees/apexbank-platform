@@ -44,6 +44,10 @@
         <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
         <maven-failsafe-plugin.version>3.5.6</maven-failsafe-plugin.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+        <maven-dependency-plugin.version>3.9.0</maven-dependency-plugin.version>
+
+        <!-- Empty default; JaCoCo's prepare-agent goals overwrite it. Read late with @{argLine}. -->
+        <argLine/>
 
         <!-- Coverage gate (AGENTS.md section 8). Modules without real code yet set jacoco.skip.check=true. -->
         <jacoco.skip.check>false</jacoco.skip.check>
@@ -124,6 +128,8 @@
                         <includes>
                             <include>**/*Test.java</include>
                         </includes>
+                        <!-- @{argLine} keeps the JaCoCo agent; the second agent is Mockito's, so it need not self-attach -->
+                        <argLine>@{argLine} -javaagent:"${org.mockito:mockito-core:jar}" -Xshare:off</argLine>
                     </configuration>
                 </plugin>
                 <plugin>
@@ -134,12 +140,28 @@
                         <includes>
                             <include>**/*IT.java</include>
                         </includes>
+                        <!-- @{argLine} keeps the JaCoCo agent; the second agent is Mockito's, so it need not self-attach -->
+                        <argLine>@{argLine} -javaagent:"${org.mockito:mockito-core:jar}" -Xshare:off</argLine>
                     </configuration>
                     <executions>
                         <execution>
                             <goals>
                                 <goal>integration-test</goal>
                                 <goal>verify</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>${maven-dependency-plugin.version}</version>
+                    <executions>
+                        <execution>
+                            <!-- exposes ${org.mockito:mockito-core:jar} for the test argLine -->
+                            <id>resolve-agent-paths</id>
+                            <goals>
+                                <goal>properties</goal>
                             </goals>
                         </execution>
                     </executions>
@@ -246,6 +268,10 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

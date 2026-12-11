@@ -41,6 +41,19 @@ docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env u
 docker compose -f deploy/local/docker-compose.yml down -v
 ```
 
+## Shared `common` module
+
+A servlet service that depends on `common` gets, through auto-configuration: Problem Details errors, `X-Correlation-Id` handling, JWT issuer/audience/expiry checks, rejection of service tokens on `/api/v1/**`, and a deny-by-default filter chain. A service that declares its own `SecurityFilterChain` must call `ResourceServerSecurity.apply(http)` on it. The gateway does not use `common`.
+
+| Property | Default | Notes |
+|---|---|---|
+| `apexbank.security.jwt.issuer` | `apexbank-identity` | |
+| `apexbank.security.jwt.audience` | `apexbank-api` | |
+| `apexbank.service-token.client-id` | none | Setting it enables the service-token client |
+| `apexbank.service-token.client-secret` | none | Secret; supply from the environment |
+| `apexbank.service-token.identity-base-url` | `http://localhost:8081` | |
+| `apexbank.service-token.refresh-margin` | `30s` | Refresh this long before expiry |
+
 ## Security
 
 No secrets are committed. Local secrets live only in the git-ignored `deploy/local/.env` and `deploy/local/secrets/`. Secret scanning runs via Gitleaks (`pre-commit install` to enable the hook).
