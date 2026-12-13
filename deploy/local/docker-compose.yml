@@ -1,0 +1,30 @@
+# Local environment. Run from the repository root:
+#   docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d
+name: apexbank
+
+services:
+  postgres:
+    image: postgres:16.16-alpine3.24
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init-local-env.sh}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?run scripts/init-local-env.sh}
+      CUSTOMER_DB_PASSWORD: ${CUSTOMER_DB_PASSWORD:?run scripts/init-local-env.sh}
+      LOAN_DB_PASSWORD: ${LOAN_DB_PASSWORD:?run scripts/init-local-env.sh}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?run scripts/init-local-env.sh}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?run scripts/init-local-env.sh}
+    ports:
+      # Loopback only, for debugging
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: the temporary server used during initialisation listens on the socket only
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: on-failure
+
+volumes:
+  postgres-data:
