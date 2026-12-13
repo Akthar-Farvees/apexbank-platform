@@ -59,7 +59,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
   - Service client secrets (`LOAN_SERVICE_CLIENT_SECRET`, `PAYMENT_SERVICE_CLIENT_SECRET`) have no defaults, are at most 72 bytes (BCrypt) and appear in `.env.example` only as dummy placeholders.
   - Test-only keys/passwords must be generated at test runtime (e.g., generate an RSA key pair in the test) or come from Testcontainers — never committed.
 - **Never log** passwords, JWTs, Authorization headers, full NIC numbers, full phone numbers or full account/wallet numbers. Mask them (e.g., `*******123V`, `+9477****567`).
-- **Authentication:** every service except identity's public endpoints is an OAuth2 resource server validating RS256 JWTs (signature via JWKS, issuer, audience, expiry). The one exception is `POST /internal/v1/service-tokens` on identity-service, authenticated with HTTP Basic. **Public `/api/v1/**` endpoints accept user tokens only:** a service token (`sub` starting `svc:`) gets `401 UNAUTHENTICATED` at the gateway and at the service.
+- **Authentication:** every service except identity's public endpoints is an OAuth2 resource server validating RS256 JWTs (signature via JWKS, issuer, audience, expiry). The one exception is `POST /internal/v1/service-tokens` on identity-service, authenticated with HTTP Basic. **Public `/api/v1/**` endpoints accept user tokens only:** a service token (`sub` starting `svc:`) gets `401 UNAUTHENTICATED` at the gateway and at the service. **Exception:** identity's public endpoints (register, login, JWKS) ignore the `Authorization` header entirely, so a user or service token sent there is neither used nor rejected. All other `/api/v1/**` endpoints reject service tokens with `401`.
 - **Authorization:** always check resource ownership (the JWT `sub` must own the resource), except where an internal endpoint explicitly accepts a service scope (6.4, 6.5). Return `403` when an authenticated user accesses another customer's resource.
 - **Passwords:** BCrypt (strength 12). Generic error on failed login (do not reveal whether the email exists). Lock the account for 15 minutes after 5 consecutive failed logins.
 - **Input validation:** Bean Validation on every request DTO; reject unknown/invalid values with `400`.
@@ -309,7 +309,7 @@ Framework-light shared code used by the five servlet services:
 
 ### 7.2 API style
 - Base path `/api/v1/...` for public APIs, `/internal/v1/...` for service-to-service APIs.
-- JSON, camelCase. IDs are UUIDs. Timestamps are ISO-8601 UTC (`Instant`).
+- JSON, camelCase. **Unknown JSON properties in a request body are rejected** with `400 VALIDATION_FAILED` (ProblemDetail); `common` configures this for every servlet service. Responses from other services are read leniently, so adding a response field does not break callers. IDs are UUIDs. Timestamps are ISO-8601 UTC (`Instant`).
 - Money: JSON number with 2 decimals; Java `BigDecimal`; DB `NUMERIC(19,2)`; currency `"LKR"` only for now. Validate amounts in Java with `BigDecimal` and `@Digits(integer = 17, fraction = 2)`, never with floating-point maths.
 - Paging: `page` (0-based), `size` (default 20, max 100); response `{content, page, size, totalElements, totalPages}`.
 - Status codes: `200`, `201` (+`Location`), `400` validation, `401` unauthenticated (`UNAUTHENTICATED`; failed login is `AUTH_FAILED`), `403` not owner (`FORBIDDEN`), `404` not found, `409` conflict, `413` body too large (`PAYLOAD_TOO_LARGE`), `422` business rule, `429` rate limited, `503` downstream unavailable.

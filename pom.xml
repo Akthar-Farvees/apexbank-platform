@@ -140,6 +140,8 @@
                         <includes>
                             <include>**/*IT.java</include>
                         </includes>
+                        <!-- After repackaging, the jar keeps classes under BOOT-INF; test the plain class files -->
+                        <classesDirectory>${project.build.outputDirectory}</classesDirectory>
                         <!-- @{argLine} keeps the JaCoCo agent; the second agent is Mockito's, so it need not self-attach -->
                         <argLine>@{argLine} -javaagent:"${org.mockito:mockito-core:jar}" -Xshare:off</argLine>
                     </configuration>

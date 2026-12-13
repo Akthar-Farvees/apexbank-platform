@@ -1,0 +1,11 @@
+# The build context is the repository root. Local secrets must never reach it.
+.git
+.claude
+**/target
+deploy/local/.env*
+deploy/local/secrets
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+newman
