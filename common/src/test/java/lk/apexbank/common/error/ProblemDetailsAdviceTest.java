@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -32,6 +34,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(classes = TestApplication.class)
 @AutoConfigureMockMvc
@@ -42,6 +47,12 @@ class ProblemDetailsAdviceTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private RestClient.Builder restClientBuilder;
+
+    @Autowired
+    private JsonMapper jsonMapper;
 
     @DynamicPropertySource
     static void keys(DynamicPropertyRegistry registry) {
@@ -59,6 +70,22 @@ class ProblemDetailsAdviceTest {
     void reportsRequestParameterValidationErrors() throws Exception {
         problem(get("/api/v1/items?size=0"), 400, "VALIDATION_FAILED")
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("size"));
+    }
+
+    @Test
+    void rejectsUnknownJsonProperties() throws Exception {
+        problem(items("{\"name\":\"a\",\"admin\":true}"), 400, "VALIDATION_FAILED");
+    }
+
+    @Test
+    void stillReadsUnknownPropertiesInResponsesFromOtherServices() {
+        RestClient.Builder builder = restClientBuilder.baseUrl("http://other");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://other/thing"))
+                .andRespond(withSuccess("{\"name\":\"a\",\"addedLater\":1}", MediaType.APPLICATION_JSON));
+
+        assertThat(builder.build().get().uri("/thing").retrieve().body(Named.class).name()).isEqualTo("a");
+        assertThat(jsonMapper.readValue("{\"name\":\"a\",\"addedLater\":1}", Named.class).name()).isEqualTo("a");
     }
 
     @Test

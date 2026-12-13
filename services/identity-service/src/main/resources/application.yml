@@ -1,9 +1,36 @@
 spring:
   application:
     name: identity-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/identity_db
+    username: identity_user
+    password: ${IDENTITY_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
 
 server:
   port: 8081
+
+apexbank:
+  jwt:
+    # Keys come from apexbank.jwt.private-key / public-key (PEM) or the matching *-location (file).
+    key-id: ${JWT_KEY_ID}
+    ttl: ${JWT_TTL:15m}
+  identity:
+    service-clients:
+      loan-service:
+        secret: ${LOAN_SERVICE_CLIENT_SECRET}
+        scopes: ["payments:disburse", "notifications:send"]
+      payment-service:
+        secret: ${PAYMENT_SERVICE_CLIENT_SECRET}
+        scopes: ["notifications:send"]
 
 management:
   endpoints:
@@ -15,3 +42,17 @@ management:
       probes:
         enabled: true
       show-details: never
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!local"
+logging:
+  structured:
+    format:
+      console: ecs

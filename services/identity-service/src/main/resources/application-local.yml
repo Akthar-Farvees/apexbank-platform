@@ -1,0 +1,17 @@
+# Docker Compose. No secrets here: they come from the environment and from mounted files.
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/identity_db
+
+apexbank:
+  jwt:
+    private-key-location: file:/run/secrets/jwt-private.pem
+    public-key-location: file:/run/secrets/jwt-public.pem
+
+springdoc:
+  api-docs:
+    enabled: true
+
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
