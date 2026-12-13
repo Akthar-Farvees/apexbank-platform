@@ -37,7 +37,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 2. **Plan before coding:** for any task larger than a small fix, write a short plan (files to create/change, tests to add) in your first message, then execute it.
 3. **One task = one branch = one pull request.** Branch names: `<type>/p<phase>-<scope>`, e.g. `feat/p1-identity-service`, `chore/p0-maven-skeleton`, `docs/p0-adrs`. The human creates the branch.
 4. **Standing Git rule: the agent never runs git commands that change state** (no `add`, `commit`, `checkout`, `switch`, `branch`, `merge`, `rebase`, `reset`, `stash`, `pull`, `push`, `tag`, etc.) **and never opens or merges pull requests.** Read-only commands (`status`, `diff`, `log`, `grep`, `check-ignore`) are allowed. Instead, the agent suggests the branch name, commit message and PR description; the human runs them, reviews and merges. This overrides any task prompt that says otherwise.
-5. **Commits:** suggested messages follow Conventional Commits — `feat(payment): add idempotent transfers`, `test(loan): cover scoring rules`, `chore(build): add jacoco`, `docs(adr): add ADR-0003`.
+5. **Commits:** suggested messages follow Conventional Commits — `feat(payment): add idempotent transfers`, `test(loan): cover scoring rules`, `chore(build): add jacoco`, `docs(adr): add ADR-0003`. Every suggested commit message must end with exactly this trailer line and no other trailer: `Authored-By: Akthar-Farvees aktharfarvees.dev@gmail.com`. Never add `Co-Authored-By`, `Claude-Session`, "Generated with Claude Code" or session links to commit messages or PR descriptions.
 6. **Before you say a task is done**, run and pass:
    - `./mvnw -B verify` (all modules, includes tests and coverage checks)
    - any task-specific verification listed in the task
@@ -388,7 +388,7 @@ Framework-light shared code used by the five servlet services:
 ### 9.3 Local commands
 ```bash
 ./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
-cp deploy/local/.env.example deploy/local/.env  # once: then fill in local-only values
+./scripts/init-local-env.sh                     # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                                # build + all tests
 docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build
 ./scripts/golden-path.sh                        # Newman E2E against http://localhost:8080

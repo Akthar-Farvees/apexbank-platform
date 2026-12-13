@@ -29,17 +29,19 @@ Each service owns its database; data from other services is obtained only throug
 
 ## Local commands
 
-> Status: the build and services below are **available after Phase 1**. Until then, only the repository scaffolding exists.
+> Status: the build, the local scripts and PostgreSQL work now. The service containers and the golden path arrive with later Phase 1 tasks.
 
 ```bash
 ./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
-cp deploy/local/.env.example deploy/local/.env  # once: then fill in local-only values
+./scripts/init-local-env.sh                     # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                                # build + all tests
 docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build
 ./scripts/golden-path.sh                        # Newman E2E against http://localhost:8080
 ./scripts/check-ledger.sh                       # every ledger transaction balances
-docker compose -f deploy/local/docker-compose.yml down -v
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down -v  # -v deletes the data
 ```
+
+Database users and passwords are created only when the Postgres volume is first initialised. After `init-local-env.sh --force`, remove the volume with `down -v`. Compose needs `--env-file` on every command, including `down`.
 
 ## Shared `common` module
 
