@@ -259,7 +259,8 @@ Publish decisions through a `LoanEventPublisher` interface; the Phase 1 implemen
 - `ledger_entry(id, transaction_id, wallet_id, direction DEBIT|CREDIT, amount NUMERIC(19,2), created_at)`
 - Every transaction writes exactly one DEBIT and one CREDIT of the same amount **in one database transaction**, and updates both wallet balances in that same transaction. Sum of debits == sum of credits for every transaction.
 - Flyway seeds one `SYSTEM` wallet "LOAN_POOL" with balance `100000000.00` LKR.
-- Concurrency: optimistic locking with `@Version` on `wallet`, with a bounded retry (3 attempts) on optimistic-lock failure. A balance must never go negative (also enforce with a `CHECK (balance >= 0)` constraint for customer wallets).
+- Concurrency: **pessimistic row locks**. In the transaction that posts the entries, lock both wallets with one `SELECT ... FOR UPDATE` in ascending wallet-id order (so transfers cannot deadlock), with `lock_timeout` 2 s; a lock that cannot be had is `409 CONFLICT`, safe to retry with the same `Idempotency-Key`. `@Version` on `wallet` stays as a safety net. A balance must never go negative (also enforce with a `CHECK (balance >= 0)` constraint for customer wallets). Optimistic locking with a few retries was rejected: under parallel transfers from one wallet it refuses requests the balance could cover.
+- **Phase 6 item:** the `LOAN_POOL` row is a hot lock, held by every disbursement, so a salary-day spike serializes them. Candidate fixes: sharded pool wallets, or not locking the `SYSTEM` wallet.
 
 **Idempotency (mandatory for `POST /api/v1/payments` and `POST /internal/v1/disbursements`):**
 - Table `idempotency_record(idempotency_key, caller_id, request_hash, response_status, response_body, created_at)`, unique on `(idempotency_key, caller_id)`, written in the **same transaction** as the ledger change.
