@@ -2,9 +2,11 @@ package lk.apexbank.gateway.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.List;
 import lk.apexbank.gateway.config.GatewayProperties;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,30 @@ class ClientIpResolverTest {
         assertThat(block.contains(InetAddress.getByName("10.0.32.0"))).isFalse();
         assertThat(block.contains(InetAddress.getByName("::1"))).isFalse();
         assertThat(CidrBlock.parse("10.0.0.1").contains(InetAddress.getByName("10.0.0.2"))).isFalse();
+    }
+
+    @Test
+    void comparesBlocksByValue() {
+        CidrBlock block = CidrBlock.parse("10.0.0.0/16");
+
+        assertThat(block).isEqualTo(CidrBlock.parse("10.0.0.0/16")).hasSameHashCodeAs(CidrBlock.parse("10.0.0.0/16"));
+        assertThat(block).isNotEqualTo(CidrBlock.parse("10.0.0.0/24")).isNotEqualTo(CidrBlock.parse("10.1.0.0/16"));
+        assertThat(block.toString()).contains("10.0.0.0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"::", "::1", "2001:db8::7", "::ffff:10.0.0.1"})
+    void readsIpv6Literals(String text) {
+        assertThat(CidrBlock.literal(text)).isPresent();
+    }
+
+    /** A hop comes from a request header, so reading it must take time in proportion to its length. */
+    @Test
+    void refusesALongMalformedAddressQuickly() {
+        String hostile = ":".repeat(100_000) + "x";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> assertThat(CidrBlock.literal(hostile)).isEmpty());
     }
 
     @ParameterizedTest

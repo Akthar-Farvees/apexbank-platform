@@ -15,9 +15,9 @@ class GatewayTrustedProxyTest extends GatewayTestBase {
             login("198.51.100.7").expectStatus().isOk();
         }
 
-        problem(login("198.51.100.7"), 429, "RATE_LIMITED");
+        expectProblem(login("198.51.100.7"), 429, "RATE_LIMITED");
         // Values the client prepends are ignored: the proxy appended the real address last.
-        problem(login("203.0.113.1, 198.51.100.7"), 429, "RATE_LIMITED");
+        expectProblem(login("203.0.113.1, 198.51.100.7"), 429, "RATE_LIMITED");
         login("198.51.100.8").expectStatus().isOk();
     }
 
@@ -27,7 +27,7 @@ class GatewayTrustedProxyTest extends GatewayTestBase {
             post("/api/v1/auth/register", "198.51.100.20").expectStatus().isOk();
         }
 
-        problem(post("/api/v1/auth/register", "203.0.113.1, 198.51.100.20"), 429, "RATE_LIMITED");
+        expectProblem(post("/api/v1/auth/register", "203.0.113.1, 198.51.100.20"), 429, "RATE_LIMITED");
         post("/api/v1/auth/register", "198.51.100.21").expectStatus().isOk();
     }
 

@@ -28,8 +28,8 @@ class GatewayRateLimitTest extends GatewayTestBase {
         // A different X-Forwarded-For or an encoded path does not buy more attempts.
         var sixth = post("/api/v1/auth/login", "10.0.0.99");
         sixth.expectHeader().value("Retry-After", s -> assertThat(Integer.parseInt(s)).isBetween(1, 60));
-        problem(sixth, 429, "RATE_LIMITED");
-        problem(post("/api/v1/auth/%6Cogin", "10.0.0.98"), 429, "RATE_LIMITED");
+        expectProblem(sixth, 429, "RATE_LIMITED");
+        expectProblem(post("/api/v1/auth/%6Cogin", "10.0.0.98"), 429, "RATE_LIMITED");
         IDENTITY.verify(5, postRequestedFor(urlPathEqualTo("/api/v1/auth/login")));
     }
 
@@ -41,8 +41,8 @@ class GatewayRateLimitTest extends GatewayTestBase {
 
         var sixth = post("/api/v1/auth/register", "10.0.0.99");
         sixth.expectHeader().value("Retry-After", s -> assertThat(Integer.parseInt(s)).isBetween(1, 60));
-        problem(sixth, 429, "RATE_LIMITED");
-        problem(post("/api/v1/auth/%72egister", "10.0.0.98"), 429, "RATE_LIMITED");
+        expectProblem(sixth, 429, "RATE_LIMITED");
+        expectProblem(post("/api/v1/auth/%72egister", "10.0.0.98"), 429, "RATE_LIMITED");
         IDENTITY.verify(5, postRequestedFor(urlPathEqualTo("/api/v1/auth/register")));
     }
 
@@ -51,12 +51,12 @@ class GatewayRateLimitTest extends GatewayTestBase {
         for (int i = 0; i < 5; i++) {
             post("/api/v1/auth/register", "10.0.0.1").expectStatus().isOk();
         }
-        problem(post("/api/v1/auth/register", "10.0.0.1"), 429, "RATE_LIMITED");
+        expectProblem(post("/api/v1/auth/register", "10.0.0.1"), 429, "RATE_LIMITED");
 
         for (int i = 0; i < 5; i++) {
             post("/api/v1/auth/login", "10.0.0.1").expectStatus().isOk();
         }
-        problem(post("/api/v1/auth/login", "10.0.0.1"), 429, "RATE_LIMITED");
+        expectProblem(post("/api/v1/auth/login", "10.0.0.1"), 429, "RATE_LIMITED");
     }
 
     @Test
@@ -68,7 +68,7 @@ class GatewayRateLimitTest extends GatewayTestBase {
 
         var refused = me(first);
         refused.expectHeader().valueEquals("Retry-After", "1");
-        problem(refused, 429, "RATE_LIMITED");
+        expectProblem(refused, 429, "RATE_LIMITED");
         me(userToken(UUID.randomUUID().toString())).expectStatus().isOk();
     }
 

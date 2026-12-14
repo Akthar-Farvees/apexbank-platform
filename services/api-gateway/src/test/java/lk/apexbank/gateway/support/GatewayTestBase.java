@@ -93,7 +93,7 @@ public abstract class GatewayTestBase {
         return jwt.serialize();
     }
 
-    protected static WebTestClient.BodyContentSpec problem(WebTestClient.ResponseSpec response, int status,
+    protected static WebTestClient.BodyContentSpec expectProblem(WebTestClient.ResponseSpec response, int status,
             String errorCode) {
         return response.expectStatus().isEqualTo(status)
                 .expectHeader().contentType("application/problem+json")
