@@ -221,7 +221,7 @@ Keys: property `apexbank.jwt.private-key` (PEM string) takes precedence; else `a
 ### 6.2 customer-service
 - `PUT /api/v1/customers/me` — upsert profile `{fullName, phone, nic, address}`; phone `^\+94\d{9}$`; NIC `^([0-9]{9}[vVxX]|[0-9]{12})$`.
 - `GET /api/v1/customers/me`
-- `POST /api/v1/customers/me/kyc` — `{documentType: NIC|PASSPORT, documentNumber}`; simulated verification: a valid NIC format matching the profile NIC → `VERIFIED`, otherwise `REJECTED`. Statuses: `NOT_SUBMITTED`, `VERIFIED`, `REJECTED`. (Document upload to S3 comes in Phase 5 — define a `DocumentStore` interface now with a no-op/local implementation.)
+- `POST /api/v1/customers/me/kyc` — `{documentType: NIC|PASSPORT, documentNumber}`; simulated verification: a valid NIC format matching the profile NIC → `VERIFIED`, otherwise `REJECTED`. Statuses: `NOT_SUBMITTED`, `VERIFIED`, `REJECTED`. Changing the profile NIC resets KYC to `NOT_SUBMITTED` (the trailing `V`/`X` is not case-sensitive). A NIC may be `VERIFIED` on only one profile, enforced by a partial unique index on `customer(upper(nic)) WHERE kyc_status = 'VERIFIED'`; a submission for a NIC that another customer has verified returns the normal KYC response with `REJECTED`, with no hint that it exists elsewhere, and a unique violation from a race maps to `REJECTED`, never `500`. (Document upload to S3 comes in Phase 5 — define a `DocumentStore` interface now with a no-op/local implementation.)
 - `GET /internal/v1/customers/{customerId}` → `{customerId, fullName, kycStatus}`; caller's JWT `sub` must equal `customerId`.
 
 ### 6.3 loan-service
@@ -405,7 +405,7 @@ Implemented as `tests/e2e/golden-path.postman_collection.json`, using unique ema
 1. Gateway health is UP.
 2. Register customer A and customer B; log both in; store tokens.
 3. `GET /api/v1/customers/me` without a token → `401`.
-4. Both upsert profiles; both submit KYC with a valid NIC → `VERIFIED`.
+4. Both upsert profiles; both submit KYC with a valid NIC → `VERIFIED`. The two NICs must differ, and be new on every run (a NIC can be verified only once).
 5. B calls `GET /api/v1/wallets/me` (wallet created, balance 0.00).
 6. A applies for a loan of 50,000.00 LKR over 6 months → `201`, decision `APPROVED`, status `DISBURSED`.
 7. A's wallet balance = 50,000.00.
