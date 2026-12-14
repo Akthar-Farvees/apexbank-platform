@@ -139,7 +139,7 @@ Build order (dependencies first): **common → local infra → identity → gate
 ### Task 1.1 — `common` module
 **Branch:** `feat/p1-common`
 Implement everything in `AGENTS.md` Section 7.1:
-- `ErrorCode` enum (include at least: `VALIDATION_FAILED`, `AUTH_FAILED`, `UNAUTHENTICATED`, `PAYLOAD_TOO_LARGE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`, `INSUFFICIENT_FUNDS`, `SELF_TRANSFER`, `RECIPIENT_NOT_FOUND`, `KYC_NOT_VERIFIED`, `AMOUNT_OUT_OF_RANGE`, `EXISTING_ACTIVE_LOAN`, `DOWNSTREAM_UNAVAILABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`) and `ApiException` subclasses mapping to HTTP statuses.
+- `ErrorCode` enum (include at least: `VALIDATION_FAILED`, `AUTH_FAILED`, `UNAUTHENTICATED`, `PAYLOAD_TOO_LARGE`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`, `INSUFFICIENT_FUNDS`, `SELF_TRANSFER`, `RECIPIENT_NOT_FOUND`, `DOWNSTREAM_UNAVAILABLE`, `RATE_LIMITED`, `INTERNAL_ERROR`) and `ApiException` subclasses mapping to HTTP statuses.
 - `ProblemDetailsAdvice` (`@RestControllerAdvice`) handling `ApiException`, `MethodArgumentNotValidException`, `ConstraintViolationException`, `AccessDeniedException`, missing headers, malformed JSON, and a generic fallback (`500`, no stack trace, logged with correlation ID).
 - Custom `AuthenticationEntryPoint` and `AccessDeniedHandler` (servlet) so every `401`/`403`, including those raised by Spring Security before a controller runs, is ProblemDetail with `errorCode` (`UNAUTHENTICATED`/`FORBIDDEN`) and `correlationId`.
 - `CorrelationIdFilter` + MDC + outbound `ClientHttpRequestInterceptor` forwarding `X-Correlation-Id` and `Authorization`.
