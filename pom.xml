@@ -27,15 +27,15 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-        <!-- Platform BOMs (versions verified against the Spring Cloud AWS compatibility table) -->
-        <spring-boot.version>4.0.10</spring-boot.version>
+        <!-- Platform BOMs. Spring Cloud AWS does not yet list this Boot line: see AGENTS.md Section 4 -->
+        <spring-boot.version>4.1.3</spring-boot.version>
         <spring-cloud.version>2025.1.5</spring-cloud.version>
         <!-- Managed only; Spring Cloud AWS is not used before Phase 3 -->
         <spring-cloud-aws.version>4.2.2</spring-cloud-aws.version>
         <testcontainers.version>2.0.5</testcontainers.version>
 
         <!-- Libraries not covered by the BOMs above -->
-        <springdoc-openapi.version>3.0.3</springdoc-openapi.version>
+        <springdoc-openapi.version>3.2.0</springdoc-openapi.version>
         <bucket4j.version>8.23.0</bucket4j.version>
         <wiremock.version>3.13.2</wiremock.version>
 

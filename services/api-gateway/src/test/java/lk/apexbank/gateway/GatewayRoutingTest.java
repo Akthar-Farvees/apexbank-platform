@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -221,9 +220,9 @@ class GatewayRoutingTest extends GatewayTestBase {
 
     /** A body of the given number of 64 KiB chunks, sent without a Content-Length. */
     private WebTestClient.RequestHeadersSpec<?> chunked(int chunks) {
-        DataBuffer chunk = DefaultDataBufferFactory.sharedInstance.wrap(new byte[64 * 1024]);
+        byte[] chunk = new byte[64 * 1024];
         return client.post().uri("/api/v1/auth/register")
                 .body(BodyInserters.fromDataBuffers(Flux.range(0, chunks)
-                        .map(i -> DefaultDataBufferFactory.sharedInstance.wrap(chunk.asByteBuffer()))));
+                        .map(i -> DefaultDataBufferFactory.sharedInstance.wrap(chunk))));
     }
 }
