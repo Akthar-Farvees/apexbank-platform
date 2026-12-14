@@ -6,18 +6,54 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly full-history secret scan (Mondays).
+  schedule:
+    - cron: '23 2 * * 1'
 
 permissions:
   contents: read
 
 # A new push to a pull request cancels its older run. Runs on main are never cancelled or queued.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A pull request scans its own commits. A push to main and the weekly run scan the full history.
+      - name: Scan for secrets
+        id: scan
+        env:
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          REPORT_DIR: ${{ runner.temp }}/gitleaks
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./scripts/ci-gitleaks.sh
+
+      # Also after a failed scan, so findings reach the Security tab. An incomplete scan leaves no report.
+      - name: Upload SARIF to code scanning
+        if: ${{ !cancelled() && steps.scan.outputs.report == 'true' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/gitleaks/gitleaks.sarif
+          category: gitleaks
+
   build-test:
     name: build-test
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -34,6 +70,18 @@ jobs:
           java-version: '21.0.13+100000002.0.LTS'
           verify-signature: true
           cache: maven
+
+      # Retries the Maven distribution download, which has failed on runners before. mvnw still checks its
+      # checksum, and setup-java's Maven cache keeps it for later runs.
+      - name: Download the Maven distribution
+        run: |
+          for wait in 10 30 0; do
+            ./mvnw -B -v && exit 0
+            (( wait > 0 )) || break
+            echo "Maven download failed, retrying in $wait s"
+            sleep "$wait"
+          done
+          exit 1
 
       # -C fails the build on a missing or wrong dependency checksum.
       - name: Build and test

@@ -90,7 +90,12 @@ A servlet service that depends on `common` gets, through auto-configuration: Pro
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `build-test` job runs `./mvnw -B -C verify`, writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `secret-scan` job runs Gitleaks (image pinned by digest) over a pull request's commits, or over the full history on `main` and once a week, and uploads the findings to code scanning. The `build-test` job runs `./mvnw -B -C verify`, writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
+
+Limits of the secret scan:
+
+- Gitleaks does not look at the changes made inside a merge commit. Only squash merges are allowed, so `main` gets no new merge commits. A merge commit inside a pull request branch is not scanned on the pull request: its changes are scanned only after the squash, on `main`.
+- A pull request can silence a finding, so review any change to `.gitleaks.toml` and any new `gitleaks:allow` comment (`CODEOWNERS` comes in Task 2.8).
 
 Every action is pinned to a full commit SHA, with the version in a comment. To change the Maven version, update `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` as well as the URL.
 
