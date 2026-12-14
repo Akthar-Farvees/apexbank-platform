@@ -29,7 +29,7 @@ Each service owns its database; data from other services is obtained only throug
 
 ## Local commands
 
-> Status: the build, the local scripts, PostgreSQL, identity-service, customer-service and the API gateway work now. The other service containers and the golden path arrive with later Phase 1 tasks.
+> Status: the build, the local scripts, PostgreSQL, identity-service, customer-service, notification-service and the API gateway work now. The other service containers and the golden path arrive with later Phase 1 tasks.
 
 ```bash
 ./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
@@ -44,6 +44,8 @@ docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env d
 The API gateway on `127.0.0.1:8080` is the only service reachable from the host; the others publish no ports. To call one directly, use a throwaway container on the Compose network, for example `docker run --rm --network apexbank_default curlimages/curl:8.24.0 http://identity-service:8081/.well-known/jwks.json`.
 
 If your `.env` was created before `LOCAL_UID` and `LOCAL_GID` existed, append them: `printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> deploy/local/.env`.
+
+Per-service demos, which start and stop the stack themselves: `./scripts/demo/customer-demo.sh` and `./scripts/demo/notification-demo.sh`.
 
 Database users and passwords are created only when the Postgres volume is first initialised. After `init-local-env.sh --force`, remove the volume with `down -v`. Compose needs `--env-file` on every command, including `down`.
 
