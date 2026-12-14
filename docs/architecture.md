@@ -61,10 +61,10 @@ The gateway and every resource server also fetch the public keys from identity-s
 
 | Token | `sub` | Used for |
 |---|---|---|
-| User token (15 min) | Customer UUID | All `/api/v1` calls; forwarded only on the inline customer lookup and first disbursement attempt |
-| Service token (5 min) | `svc:<clientId>` | Disbursement retry job, all notifications (loan-service and payment-service) |
+| User token (15 min) | Customer UUID | All `/api/v1` calls; forwarded only on the inline customer lookup |
+| Service token (5 min) | `svc:<clientId>` | Every disbursement (inline and retry), all notifications (loan-service and payment-service) |
 
-Public `/api/v1` endpoints reject service tokens, and `POST /internal/v1/notifications` rejects user tokens (`403`). See [ADR-0006](adr/0006-jwt-rs256-with-jwks.md) and [ADR-0007](adr/0007-service-to-service-authentication.md).
+Public `/api/v1` endpoints reject service tokens, and `POST /internal/v1/disbursements` and `POST /internal/v1/notifications` reject user tokens (`403`). See [ADR-0006](adr/0006-jwt-rs256-with-jwks.md) and [ADR-0007](adr/0007-service-to-service-authentication.md).
 
 ## 3. Golden path: loan application to notification
 
@@ -86,17 +86,17 @@ sequenceDiagram
     L->>K: GET /internal/v1/customers/{id} [forwarded user token]
     K-->>L: kycStatus VERIFIED
     L->>L: score and commit APPROVED
-    L->>P: POST /internal/v1/disbursements [forwarded user token, key loan-#lt;loanId#gt;]
+    opt loan-service has no valid cached service token
+        L->>I: POST /internal/v1/service-tokens [HTTP Basic]
+        I-->>L: service token
+    end
+    L->>P: POST /internal/v1/disbursements [service token, key loan-#lt;loanId#gt;]
     P->>P: debit LOAN_POOL, credit wallet, store idempotency record (one transaction)
     P-->>L: 201 disbursement COMPLETED
     L->>L: commit DISBURSED
     L-->>G: 201 loan
     G-->>C: 201 APPROVED, DISBURSED
     Note over L,N: Notifications run after commit on separate threads. The responses do not wait.
-    opt loan-service has no valid cached service token
-        L->>I: POST /internal/v1/service-tokens [HTTP Basic]
-        I-->>L: service token
-    end
     L--)N: async: POST /internal/v1/notifications LOAN_APPROVED [service token]
     opt payment-service has no valid cached service token
         P->>I: POST /internal/v1/service-tokens [HTTP Basic]
@@ -130,7 +130,7 @@ flowchart TD
 
 1. Every attempt for a loan, inline or retried, uses the same key `loan-<loanId>`.
 2. The idempotency record is written in the **same transaction** as the ledger entries, so money cannot move without the record.
-3. For disbursements the record is scoped to the body's `customerId`, not the caller, so the user-token attempt and the service-token retry match the same record.
+3. For disbursements the record is scoped to the body's `customerId`, not the caller, so it does not depend on which token made the attempt.
 4. If two attempts run at once, the unique constraint lets only one commit.
 5. Records may be purged after 24 hours. payment-service looks up the disbursement by `loanId` before posting and returns the original result (only if customer, amount and currency match). A unique index on `ledger_transaction(reference_id)` for disbursements is the backstop.
 
