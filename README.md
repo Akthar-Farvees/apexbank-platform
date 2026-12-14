@@ -97,7 +97,7 @@ Limits of the secret scan:
 - Gitleaks does not look at the changes made inside a merge commit. Only squash merges are allowed, so `main` gets no new merge commits. A merge commit inside a pull request branch is not scanned on the pull request: its changes are scanned only after the squash, on `main`.
 - A pull request can silence a finding, so review any change to `.gitleaks.toml` and any new `gitleaks:allow` comment (`CODEOWNERS` comes in Task 2.8).
 
-Every action is pinned to a full commit SHA, with the version in a comment. To change the Maven version, update `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` as well as the URL.
+Every action is pinned to a full commit SHA, with the version in a comment. To change the Maven version, update `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` as well as the URL. If the wrapper download from `repo.maven.apache.org` fails, CI tries `repo1.maven.org` and then Google's mirror of Maven Central (`maven-central.storage-download.googleapis.com`); the same checksum applies to all three.
 
 ## Security
 
