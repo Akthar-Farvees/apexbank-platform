@@ -102,6 +102,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Bucket4j (`bucket4j_jdk17-core`) | 8.23.0 | parent POM property |
 | WireMock (`wiremock-standalone`) | 3.13.2 | parent POM property |
 | JaCoCo | 0.8.16 | parent POM property |
+| sonar-maven-plugin (CI only) | 5.9.0.7382 | parent POM property |
 | Maven (wrapper) | 3.9.16 (wrapper 3.3.4) | `.mvn/wrapper` |
 | compiler / surefire / failsafe plugins | 3.14.1 / 3.5.6 / 3.5.6 | parent POM property |
 

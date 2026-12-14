@@ -45,6 +45,7 @@
         <maven-failsafe-plugin.version>3.5.6</maven-failsafe-plugin.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <maven-dependency-plugin.version>3.9.0</maven-dependency-plugin.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
 
         <!-- Empty default; JaCoCo's prepare-agent goals overwrite it. Read late with @{argLine}. -->
         <argLine/>
@@ -52,6 +53,14 @@
         <!-- Coverage gate (AGENTS.md section 8). Modules without real code yet set jacoco.skip.check=true. -->
         <jacoco.skip.check>false</jacoco.skip.check>
         <jacoco.line.coverage.minimum>0.70</jacoco.line.coverage.minimum>
+
+        <!-- SonarQube Cloud (docs/ci/sonarqube.md). CI passes the organization, project key and token. -->
+        <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+        <!-- Use the job's JDK instead of one downloaded from the server -->
+        <sonar.scanner.skipJreProvisioning>true</sonar.scanner.skipJreProvisioning>
+        <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <!-- The same classes the JaCoCo configuration below excludes -->
+        <sonar.coverage.exclusions>**/*Application.java,**/config/**,**/api/dto/**</sonar.coverage.exclusions>
     </properties>
 
     <dependencyManagement>
@@ -167,6 +176,12 @@
                             </goals>
                         </execution>
                     </executions>
+                </plugin>
+                <plugin>
+                    <!-- Run by CI after verify; not bound to a phase -->
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
                 </plugin>
                 <plugin>
                     <groupId>org.jacoco</groupId>

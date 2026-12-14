@@ -57,9 +57,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Check out
+      - name: Check out with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # SonarQube Cloud needs the history to tell new code from old
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up JDK 21
@@ -100,6 +102,28 @@ jobs:
       # -C fails the build on a missing or wrong dependency checksum.
       - name: Build and test
         run: ./mvnw -B -C verify
+
+      # Fails the job when the quality gate fails (docs/ci/sonarqube.md). Only a pull request from a fork, which
+      # gets no secrets, skips the analysis. Any other run without the token fails.
+      - name: SonarQube Cloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          FORK_PR: ${{ github.event.pull_request.head.repo.fork == true }}
+        run: |
+          if [[ $FORK_PR == true ]]; then
+            echo "::notice title=SonarQube Cloud::Analysis skipped: pull requests from forks get no secrets."
+            exit 0
+          fi
+          if [[ -z $SONAR_TOKEN ]]; then
+            echo "::error title=SonarQube Cloud::SONAR_TOKEN is missing, so the code cannot be analysed (docs/ci/sonarqube.md)."
+            exit 1
+          fi
+          ./mvnw -B -C org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+            -Dsonar.organization="$SONAR_ORGANIZATION" \
+            -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
+            -Dsonar.qualitygate.wait=true
 
       - name: Summarise tests and coverage
         if: ${{ !cancelled() }}
