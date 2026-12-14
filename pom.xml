@@ -46,6 +46,7 @@
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <maven-dependency-plugin.version>3.9.0</maven-dependency-plugin.version>
         <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+        <dependency-check-maven.version>13.1.0</dependency-check-maven.version>
 
         <!-- Empty default; JaCoCo's prepare-agent goals overwrite it. Read late with @{argLine}. -->
         <argLine/>
@@ -182,6 +183,29 @@
                     <groupId>org.sonarsource.scanner.maven</groupId>
                     <artifactId>sonar-maven-plugin</artifactId>
                     <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <!-- Run by CI (dependency-check job); not bound to a phase. Test dependencies are not scanned. -->
+                    <groupId>org.owasp</groupId>
+                    <artifactId>dependency-check-maven</artifactId>
+                    <version>${dependency-check-maven.version}</version>
+                    <configuration>
+                        <failBuildOnCVSS>7</failBuildOnCVSS>
+                        <!-- The name of the variable, not the key -->
+                        <nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+                        <!-- Outside ~/.m2/repository, so the Maven cache does not pick it up -->
+                        <dataDirectory>${user.home}/.m2/dependency-check-data</dataDirectory>
+                        <suppressionFiles>
+                            <suppressionFile>${maven.multiModuleProjectDirectory}/dependency-check-suppressions.xml</suppressionFile>
+                        </suppressionFiles>
+                        <formats>
+                            <format>HTML</format>
+                            <format>SARIF</format>
+                        </formats>
+                        <!-- OSS Index needs an account. Central lookups add nothing for Maven dependencies. -->
+                        <ossIndexAnalyzerEnabled>false</ossIndexAnalyzerEnabled>
+                        <centralAnalyzerEnabled>false</centralAnalyzerEnabled>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.jacoco</groupId>
