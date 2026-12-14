@@ -10,7 +10,7 @@ class GatewayJwksUnavailableTest extends GatewayTestBase {
 
     @Test
     void reports503WhenSigningKeysCannotBeFetched() {
-        problem(client.get().uri("/api/v1/customers/me")
+        expectProblem(client.get().uri("/api/v1/customers/me")
                 .headers(h -> h.setBearerAuth(userToken(UUID.randomUUID().toString()))).exchange(),
                 503, "DOWNSTREAM_UNAVAILABLE");
     }

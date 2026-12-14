@@ -6,11 +6,12 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** An IPv4 or IPv6 network such as {@code 10.0.0.0/16}. Host names are never resolved. */
-record CidrBlock(byte[] network, int prefixLength) {
+record CidrBlock(InetAddress network, int prefixLength) {
 
     private static final Pattern IPV4 = Pattern.compile(
             "((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)");
-    private static final Pattern IPV6 = Pattern.compile("[0-9a-fA-F:.]*:[0-9a-fA-F:.]*");
+    // Nothing before the first colon can itself match a colon, so matching never backtracks over the input
+    private static final Pattern IPV6 = Pattern.compile("[0-9a-fA-F]*:[0-9a-fA-F:.]*");
 
     static CidrBlock parse(String text) {
         String[] parts = text.strip().split("/", -1);
@@ -21,7 +22,7 @@ record CidrBlock(byte[] network, int prefixLength) {
         if (prefix < 0 || prefix > bits) {
             throw new IllegalArgumentException("Invalid prefix length: " + text);
         }
-        return new CidrBlock(address.getAddress(), prefix);
+        return new CidrBlock(address, prefix);
     }
 
     /** The address a string denotes, only if it is an IP literal. */
@@ -38,12 +39,13 @@ record CidrBlock(byte[] network, int prefixLength) {
 
     boolean contains(InetAddress address) {
         byte[] candidate = address.getAddress();
-        if (candidate.length != network.length) {
+        byte[] expected = network.getAddress();
+        if (candidate.length != expected.length) {
             return false;
         }
         for (int bit = 0; bit < prefixLength; bit++) {
             int mask = 0x80 >> (bit % 8);
-            if ((candidate[bit / 8] & mask) != (network[bit / 8] & mask)) {
+            if ((candidate[bit / 8] & mask) != (expected[bit / 8] & mask)) {
                 return false;
             }
         }

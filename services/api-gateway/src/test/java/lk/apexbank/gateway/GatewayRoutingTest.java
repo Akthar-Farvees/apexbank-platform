@@ -83,10 +83,10 @@ class GatewayRoutingTest extends GatewayTestBase {
 
     @Test
     void requiresATokenOnEverythingElse() {
-        problem(client.get().uri("/api/v1/customers/me").exchange(), 401, "UNAUTHENTICATED")
+        expectProblem(client.get().uri("/api/v1/customers/me").exchange(), 401, "UNAUTHENTICATED")
                 .jsonPath("$.instance").isEqualTo("/api/v1/customers/me");
-        problem(client.get().uri("/api/v1/auth/anything").exchange(), 401, "UNAUTHENTICATED");
-        problem(client.get().uri("/actuator/info").exchange(), 401, "UNAUTHENTICATED");
+        expectProblem(client.get().uri("/api/v1/auth/anything").exchange(), 401, "UNAUTHENTICATED");
+        expectProblem(client.get().uri("/actuator/info").exchange(), 401, "UNAUTHENTICATED");
         BACKEND.verify(0, anyRequestedFor(anyUrl()));
     }
 
@@ -94,7 +94,7 @@ class GatewayRoutingTest extends GatewayTestBase {
     @ValueSource(strings = {"/api/v1/customers/me", "/api/v1/loans", "/api/v1/payments/1", "/api/v1/wallets/me",
             "/api/v1/notifications/me", "/api/v1/auth/anything"})
     void refusesServiceTokens(String path) {
-        problem(authorized(path, userToken("svc:loan-service")).exchange(), 401, "UNAUTHENTICATED");
+        expectProblem(authorized(path, userToken("svc:loan-service")).exchange(), 401, "UNAUTHENTICATED");
         BACKEND.verify(0, anyRequestedFor(anyUrl()));
     }
 
@@ -110,7 +110,7 @@ class GatewayRoutingTest extends GatewayTestBase {
             default -> "not-a-jwt";
         };
 
-        problem(authorized("/api/v1/customers/me", token).exchange(), 401, "UNAUTHENTICATED");
+        expectProblem(authorized("/api/v1/customers/me", token).exchange(), 401, "UNAUTHENTICATED");
     }
 
     @ParameterizedTest
@@ -123,7 +123,7 @@ class GatewayRoutingTest extends GatewayTestBase {
     void neverRoutesInternalPaths(String path) {
         URI uri = URI.create("http://localhost:" + port + path);
         for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.POST)) {
-            problem(client.method(method).uri(uri).headers(h -> h.setBearerAuth(userToken(USER))).exchange(),
+            expectProblem(client.method(method).uri(uri).headers(h -> h.setBearerAuth(userToken(USER))).exchange(),
                     404, "NOT_FOUND");
         }
         BACKEND.verify(0, anyRequestedFor(anyUrl()));
@@ -132,20 +132,20 @@ class GatewayRoutingTest extends GatewayTestBase {
 
     @Test
     void reportsUnknownPathsAsNotFound() {
-        problem(authorized("/api/v1/unknown", userToken(USER)).exchange(), 404, "NOT_FOUND");
+        expectProblem(authorized("/api/v1/unknown", userToken(USER)).exchange(), 404, "NOT_FOUND");
     }
 
     @Test
     void reportsFirewallRejectionsAsProblemDetail() {
         URI traversal = URI.create("http://localhost:" + port + "/api/v1/customers/..%2F..%2Fx");
 
-        problem(client.get().uri(traversal).exchange(), 400, "VALIDATION_FAILED");
+        expectProblem(client.get().uri(traversal).exchange(), 400, "VALIDATION_FAILED");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/v1/loans", "/api/v1/notifications/me"})
     void reportsAStoppedOrMissingServiceAs503(String path) {
-        problem(authorized(path, userToken(USER)).exchange(), 503, "DOWNSTREAM_UNAVAILABLE")
+        expectProblem(authorized(path, userToken(USER)).exchange(), 503, "DOWNSTREAM_UNAVAILABLE")
                 .jsonPath("$.detail").isEqualTo("A required service is unavailable");
     }
 
@@ -154,7 +154,7 @@ class GatewayRoutingTest extends GatewayTestBase {
         BACKEND.stubFor(get(urlPathEqualTo("/api/v1/customers/me")).atPriority(1)
                 .willReturn(aResponse().withFixedDelay(3000)));
 
-        problem(authorized("/api/v1/customers/me", userToken(USER)).exchange(), 503, "DOWNSTREAM_UNAVAILABLE");
+        expectProblem(authorized("/api/v1/customers/me", userToken(USER)).exchange(), 503, "DOWNSTREAM_UNAVAILABLE");
     }
 
     @Test
@@ -168,14 +168,14 @@ class GatewayRoutingTest extends GatewayTestBase {
 
     @Test
     void refusesADeclaredBodyOverOneMegabyte() {
-        problem(client.post().uri("/api/v1/auth/register").bodyValue(new byte[1024 * 1024 + 1]).exchange(),
+        expectProblem(client.post().uri("/api/v1/auth/register").bodyValue(new byte[1024 * 1024 + 1]).exchange(),
                 413, "PAYLOAD_TOO_LARGE");
         IDENTITY.verify(0, postRequestedFor(anyUrl()));
     }
 
     @Test
     void refusesAChunkedBodyOverOneMegabyte() {
-        problem(chunked(17).exchange(), 413, "PAYLOAD_TOO_LARGE");
+        expectProblem(chunked(17).exchange(), 413, "PAYLOAD_TOO_LARGE");
         IDENTITY.verify(0, postRequestedFor(anyUrl()));
     }
 
@@ -191,7 +191,7 @@ class GatewayRoutingTest extends GatewayTestBase {
 
     @Test
     void deniesCrossOriginRequestsFromUnlistedOrigins() {
-        problem(client.get().uri("/.well-known/jwks.json").header(HttpHeaders.ORIGIN, "https://evil.example")
+        expectProblem(client.get().uri("/.well-known/jwks.json").header(HttpHeaders.ORIGIN, "https://evil.example")
                 .exchange(), 403, "FORBIDDEN");
     }
 

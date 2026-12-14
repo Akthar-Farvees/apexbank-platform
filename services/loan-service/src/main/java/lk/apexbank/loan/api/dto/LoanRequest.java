@@ -16,10 +16,11 @@ import lk.apexbank.loan.domain.LoanApplicationCommand;
 public record LoanRequest(
         @NotNull @DecimalMin("0.01") @DecimalMax("10000000.00") @Digits(integer = 17, fraction = 2) BigDecimal amount,
         @NotNull @Digits(integer = 9, fraction = 0, message = "must be a whole number") @LoanTerm BigDecimal termMonths,
-        @NotBlank @Pattern(regexp = LoanRequest.PURPOSE, message = "must be 1 to 200 characters") String purpose) {
+        @NotBlank @Pattern(regexp = LoanRequest.PURPOSE_PATTERN, message = "must be 1 to 200 characters")
+        String purpose) {
 
     /** Counted in characters, as the database counts them. No NUL or half of a surrogate pair. */
-    static final String PURPOSE = "[^\\x00\\p{Cs}]{1,200}";
+    static final String PURPOSE_PATTERN = "[^\\x00\\p{Cs}]{1,200}";
 
     public LoanApplicationCommand toCommand() {
         return new LoanApplicationCommand(amount, termMonths.intValueExact(), purpose);
