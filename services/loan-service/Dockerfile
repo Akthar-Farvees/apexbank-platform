@@ -1,0 +1,35 @@
+# Build from the repository root:
+#   docker build -f services/loan-service/Dockerfile -t apexbank/loan-service:local .
+FROM maven:3.9.16-eclipse-temurin-21-noble AS build
+WORKDIR /workspace
+
+# POMs first, so that dependencies are downloaded again only when a POM changes.
+COPY pom.xml .
+COPY common/pom.xml common/
+COPY services/api-gateway/pom.xml services/api-gateway/
+COPY services/identity-service/pom.xml services/identity-service/
+COPY services/customer-service/pom.xml services/customer-service/
+COPY services/loan-service/pom.xml services/loan-service/
+COPY services/payment-service/pom.xml services/payment-service/
+COPY services/notification-service/pom.xml services/notification-service/
+# Packaging the empty modules fetches the plugins and dependencies.
+RUN mvn -B -q -pl services/loan-service -am package -Dmaven.test.skip=true -Dspring-boot.repackage.skip=true
+
+COPY common/src common/src
+COPY services/loan-service/src services/loan-service/src
+RUN mvn -B -q -pl services/loan-service -am clean package -DskipTests \
+ && cp services/loan-service/target/loan-service-*.jar app.jar \
+ && java -Djarmode=tools -jar app.jar extract --layers --destination extracted
+
+FROM eclipse-temurin:21.0.13.1_2-jre-noble
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /app
+# One layer per group, the least frequently changed first
+COPY --from=build /workspace/extracted/dependencies/ ./
+COPY --from=build /workspace/extracted/spring-boot-loader/ ./
+COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
+COPY --from=build /workspace/extracted/application/ ./
+USER app
+EXPOSE 8083
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+ENTRYPOINT ["java", "-jar", "app.jar"]

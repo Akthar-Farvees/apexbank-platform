@@ -29,7 +29,7 @@ Each service owns its database; data from other services is obtained only throug
 
 ## Local commands
 
-> Status: the build, the local scripts, PostgreSQL, identity-service, customer-service, payment-service, notification-service and the API gateway work now. The other service containers and the golden path arrive with later Phase 1 tasks.
+> Status: the build, the local scripts, PostgreSQL, all five services and the API gateway work now. The golden path arrives with a later Phase 1 task.
 
 ```bash
 ./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
@@ -45,7 +45,7 @@ The API gateway on `127.0.0.1:8080` is the only service reachable from the host;
 
 If your `.env` was created before `LOCAL_UID` and `LOCAL_GID` existed, append them: `printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> deploy/local/.env`.
 
-Per-service demos, which start and stop the stack themselves: `./scripts/demo/customer-demo.sh`, `./scripts/demo/notification-demo.sh` and `./scripts/demo/payment-demo.sh`.
+Per-service demos, which start and stop the stack themselves: `./scripts/demo/customer-demo.sh`, `./scripts/demo/notification-demo.sh`, `./scripts/demo/payment-demo.sh` and `./scripts/demo/loan-demo.sh`.
 
 Database users and passwords are created only when the Postgres volume is first initialised. After `init-local-env.sh --force`, remove the volume with `down -v`. Compose needs `--env-file` on every command, including `down`.
 

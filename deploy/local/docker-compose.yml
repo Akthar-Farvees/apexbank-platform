@@ -83,6 +83,35 @@ services:
       start_period: 20s
     restart: on-failure
 
+  loan-service:
+    image: apexbank/loan-service:local
+    build:
+      context: ../..
+      dockerfile: services/loan-service/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      LOAN_DB_PASSWORD: ${LOAN_DB_PASSWORD:?run scripts/init-local-env.sh}
+      LOAN_SERVICE_CLIENT_SECRET: ${LOAN_SERVICE_CLIENT_SECRET:?run scripts/init-local-env.sh}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity-service:8081/.well-known/jwks.json}
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity-service:8081}
+      CUSTOMER_SERVICE_URL: ${CUSTOMER_SERVICE_URL:-http://customer-service:8082}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment-service:8084}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8085}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+    # No published port: reached through the gateway
+    expose:
+      - "8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    restart: on-failure
+
   payment-service:
     image: apexbank/payment-service:local
     build:
@@ -160,6 +189,8 @@ services:
       identity-service:
         condition: service_healthy
       customer-service:
+        condition: service_healthy
+      loan-service:
         condition: service_healthy
       payment-service:
         condition: service_healthy
