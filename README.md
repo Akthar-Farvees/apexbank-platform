@@ -29,7 +29,7 @@ Each service owns its database; data from other services is obtained only throug
 
 ## Local commands
 
-> Status: the build, the local scripts, PostgreSQL, identity-service and the API gateway work now. The other service containers and the golden path arrive with later Phase 1 tasks.
+> Status: the build, the local scripts, PostgreSQL, identity-service, customer-service and the API gateway work now. The other service containers and the golden path arrive with later Phase 1 tasks.
 
 ```bash
 ./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem

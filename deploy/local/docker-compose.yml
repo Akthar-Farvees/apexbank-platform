@@ -5,6 +5,8 @@ name: apexbank
 services:
   postgres:
     image: postgres:16.16-alpine3.24
+    # Keeps the values quoted in an error's DETAIL line, such as a NIC, out of the server log
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init-local-env.sh}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?run scripts/init-local-env.sh}
@@ -57,6 +59,30 @@ services:
       start_period: 20s
     restart: on-failure
 
+  customer-service:
+    image: apexbank/customer-service:local
+    build:
+      context: ../..
+      dockerfile: services/customer-service/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      CUSTOMER_DB_PASSWORD: ${CUSTOMER_DB_PASSWORD:?run scripts/init-local-env.sh}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity-service:8081/.well-known/jwks.json}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+    # No published port: reached through the gateway, or by other services
+    expose:
+      - "8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    restart: on-failure
+
   api-gateway:
     image: apexbank/api-gateway:local
     build:
@@ -81,6 +107,8 @@ services:
       - "127.0.0.1:8080:8080"
     depends_on:
       identity-service:
+        condition: service_healthy
+      customer-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
