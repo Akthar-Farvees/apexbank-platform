@@ -63,6 +63,18 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: '`RATE_LIMITED`: rate limit exceeded (gateway).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+          headers:
+            Retry-After:
+              description: Seconds to wait.
+              schema:
+                type: integer
+                minimum: 1
         '500':
           description: '`INTERNAL_ERROR`: unexpected server error.'
           content:

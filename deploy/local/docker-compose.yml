@@ -57,5 +57,38 @@ services:
       start_period: 20s
     restart: on-failure
 
+  api-gateway:
+    image: apexbank/api-gateway:local
+    build:
+      context: ../..
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity-service:8081}
+      CUSTOMER_SERVICE_URL: ${CUSTOMER_SERVICE_URL:-http://customer-service:8082}
+      LOAN_SERVICE_URL: ${LOAN_SERVICE_URL:-http://loan-service:8083}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment-service:8084}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8085}
+      IDENTITY_JWKS_URI: ${IDENTITY_JWKS_URI:-http://identity-service:8081/.well-known/jwks.json}
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-}
+      GATEWAY_CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-}
+      GATEWAY_LOGIN_LIMIT_PER_MINUTE: ${GATEWAY_LOGIN_LIMIT_PER_MINUTE:-5}
+      GATEWAY_REGISTER_LIMIT_PER_MINUTE: ${GATEWAY_REGISTER_LIMIT_PER_MINUTE:-5}
+      GATEWAY_USER_RATE_PER_SECOND: ${GATEWAY_USER_RATE_PER_SECOND:-20}
+      GATEWAY_USER_BURST: ${GATEWAY_USER_BURST:-40}
+    # The only service reachable from the host, and only over loopback
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    restart: on-failure
+
 volumes:
   postgres-data:

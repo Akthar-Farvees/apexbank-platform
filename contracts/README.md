@@ -16,7 +16,8 @@ Lint: `npx @redocly/cli lint contracts/openapi/*.yaml`
 
 | Path | Service | JWT required |
 |---|---|---|
-| `/api/v1/auth/**` | identity-service | No |
+| `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | identity-service | No |
+| other `/api/v1/auth/**` | identity-service | Yes |
 | `/.well-known/jwks.json` | identity-service | No |
 | `/api/v1/customers/**` | customer-service | Yes |
 | `/api/v1/loans/**` | loan-service | Yes |
@@ -29,7 +30,7 @@ Lint: `npx @redocly/cli lint contracts/openapi/*.yaml`
 Gateway behaviour on every routed request:
 
 - Adds `X-Correlation-Id` if absent, forwards it and returns it in the response.
-- Rate limits: 20 req/s per JWT `sub` (burst 40); login 5 req/min per client IP. Exceeded: `429` with `Retry-After`.
+- Rate limits: 20 req/s per JWT `sub` (burst 40); login and register 5 req/min each per client IP. Exceeded: `429` with `Retry-After`.
 - Downstream timeouts: connect 2 s, response 5 s (`503 DOWNSTREAM_UNAVAILABLE`).
 - Request body limit 1 MB (`413 PAYLOAD_TOO_LARGE`).
 

@@ -1,9 +1,56 @@
 spring:
   application:
     name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 5s
+          # /internal/** is deliberately absent. It is also refused by InternalPathFilter.
+          routes:
+            - id: identity-service
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/**,/.well-known/jwks.json
+            - id: customer-service
+              uri: ${CUSTOMER_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/customers/**
+            - id: loan-service
+              uri: ${LOAN_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/loans/**
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/payments/**,/api/v1/wallets/**
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/notifications/**
 
 server:
   port: 8080
+  # Only ClientIpResolver may read X-Forwarded-For, and only from a trusted proxy.
+  forward-headers-strategy: none
+
+apexbank:
+  gateway:
+    jwks-uri: ${IDENTITY_JWKS_URI:http://identity-service:8081/.well-known/jwks.json}
+    # Comma-separated. The load balancer's subnets from Phase 3; nothing locally.
+    trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+    allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:}
+    # Per gateway instance
+    rate-limit:
+      login:
+        per-minute: ${GATEWAY_LOGIN_LIMIT_PER_MINUTE:5}
+      register:
+        per-minute: ${GATEWAY_REGISTER_LIMIT_PER_MINUTE:5}
+      user:
+        per-second: ${GATEWAY_USER_RATE_PER_SECOND:20}
+        capacity: ${GATEWAY_USER_BURST:40}
 
 management:
   endpoints:
@@ -15,3 +62,13 @@ management:
       probes:
         enabled: true
       show-details: never
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!local"
+logging:
+  structured:
+    format:
+      console: ecs
