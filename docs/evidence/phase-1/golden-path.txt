@@ -1,0 +1,157 @@
+## waiting for the gateway (up to 120 s)
+newman
+
+ApexBank golden path
+
+→ 01 Gateway health is UP
+  GET http://localhost:8080/actuator/health [200 OK, 404B, 28ms]
+  ✓  status is 200
+  ✓  health is UP
+
+→ 02 Register A
+  POST http://localhost:8080/api/v1/auth/register [201 Created, 426B, 769ms]
+  ✓  status is 201
+  ✓  returns the new userId
+
+→ 02 Register B
+  POST http://localhost:8080/api/v1/auth/register [201 Created, 426B, 318ms]
+  ✓  status is 201
+  ✓  returns the new userId
+
+→ 02 Log in A
+  POST http://localhost:8080/api/v1/auth/login [200 OK, 1.08kB, 406ms]
+  ✓  status is 200
+  ✓  returns a bearer token
+
+→ 02 Log in B
+  POST http://localhost:8080/api/v1/auth/login [200 OK, 1.08kB, 347ms]
+  ✓  status is 200
+  ✓  returns a bearer token
+
+→ 03 Profile without a token is refused
+  GET http://localhost:8080/api/v1/customers/me [401 Unauthorized, 566B, 16ms]
+  ✓  status is 401
+  ✓  errorCode is UNAUTHENTICATED
+
+→ 04 Profile A
+  PUT http://localhost:8080/api/v1/customers/me [200 OK, 553B, 422ms]
+  ✓  status is 200
+  ✓  is the caller's own profile
+
+→ 04 Profile B
+  PUT http://localhost:8080/api/v1/customers/me [200 OK, 553B, 36ms]
+  ✓  status is 200
+  ✓  is the caller's own profile
+
+→ 04 KYC A
+  POST http://localhost:8080/api/v1/customers/me/kyc [200 OK, 440B, 48ms]
+  ✓  status is 200
+  ✓  KYC is VERIFIED
+
+→ 04 KYC B
+  POST http://localhost:8080/api/v1/customers/me/kyc [200 OK, 440B, 35ms]
+  ✓  status is 200
+  ✓  KYC is VERIFIED
+
+→ 05 B opens a wallet
+  GET http://localhost:8080/api/v1/wallets/me [200 OK, 542B, 278ms]
+  ✓  status is 200
+  ✓  balance is exactly 0.00
+  ✓  in LKR
+
+→ 06 A applies for 50,000.00 over 6 months
+  POST http://localhost:8080/api/v1/loans [201 Created, 737B, 1780ms]
+  ✓  status is 201
+  ✓  amount is exactly 50000.00
+  ✓  approved and disbursed
+
+→ 07 A's balance is 50,000.00
+  GET http://localhost:8080/api/v1/wallets/me [200 OK, 546B, 152ms]
+  ✓  status is 200
+  ✓  balance is exactly 50000.00
+  ✓  in LKR
+
+→ 08 A pays B 10,000.00
+  POST http://localhost:8080/api/v1/payments [201 Created, 732B, 108ms]
+  ✓  status is 201
+  ✓  amount is exactly 10000.00
+  ✓  completed
+
+→ 09 Replay with the same key
+  POST http://localhost:8080/api/v1/payments [201 Created, 732B, 64ms]
+  ✓  status is 201
+  ✓  the same paymentId
+
+→ 09 The replay did not debit A again
+  GET http://localhost:8080/api/v1/wallets/me [200 OK, 546B, 50ms]
+  ✓  status is 200
+  ✓  balance is exactly 40000.00
+  ✓  in LKR
+
+→ 10 Same key, different amount
+  POST http://localhost:8080/api/v1/payments [422 Unprocessable Entity, 631B, 74ms]
+  ✓  status is 422
+  ✓  errorCode is IDEMPOTENCY_KEY_REUSED
+
+→ 11 A pays B 150,000.00
+  POST http://localhost:8080/api/v1/payments [422 Unprocessable Entity, 592B, 48ms]
+  ✓  status is 422
+  ✓  errorCode is INSUFFICIENT_FUNDS
+
+→ 12 A's balance is 40,000.00
+  GET http://localhost:8080/api/v1/wallets/me [200 OK, 546B, 33ms]
+  ✓  status is 200
+  ✓  balance is exactly 40000.00
+  ✓  in LKR
+
+→ 12 B's balance is 10,000.00
+  GET http://localhost:8080/api/v1/wallets/me [200 OK, 546B, 20ms]
+  ✓  status is 200
+  ✓  balance is exactly 10000.00
+  ✓  in LKR
+
+→ 13 B asks for A's loan
+  GET http://localhost:8080/api/v1/loans/031414fb-7473-44b9-ba67-a1344355a2ac [403 Forbidden, 615B, 40ms]
+  ✓  status is 403
+  ✓  errorCode is FORBIDDEN
+
+→ 14 Notifications arrive
+  GET http://localhost:8080/api/v1/notifications/me [200 OK, 1.32kB, 109ms]
+  ✓  status is 200
+  GET http://localhost:8080/api/v1/notifications/me?size=100   GET http://localhost:8080/api/v1/notifications/me?size=100 [200 OK, 1.32kB, 25ms]
+  ✓  A is notified of LOAN_APPROVED, LOAN_DISBURSED, PAYMENT_SENT within 10 s
+[200 OK, 729B, 30ms]
+  ✓  B is notified of PAYMENT_RECEIVED within 10 s
+
+→ 15 Internal API is not routed
+  GET http://localhost:8080/internal/v1/customers/9a6e47b9-460d-40ff-81b7-a47ec4f4a859 [404 Not Found, 359B, 4ms]
+  ✓  status is 404
+  ✓  errorCode is NOT_FOUND
+
+→ 16 A's ledger history
+  GET http://localhost:8080/api/v1/wallets/me/transactions [200 OK, 885B, 65ms]
+  ✓  status is 200
+  ✓  one credit of 50,000.00 and one debit of 10,000.00
+
+┌─────────────────────────┬────────────────────┬────────────────────┐
+│                         │           executed │             failed │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│              iterations │                  1 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│                requests │                 26 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│            test-scripts │                 24 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│      prerequest-scripts │                  1 │                  0 │
+├─────────────────────────┼────────────────────┼────────────────────┤
+│              assertions │                 56 │                  0 │
+├─────────────────────────┴────────────────────┴────────────────────┤
+│ total run duration: 5.7s                                          │
+├───────────────────────────────────────────────────────────────────┤
+│ total data received: 7.74kB (approx)                              │
+├───────────────────────────────────────────────────────────────────┤
+│ average response time: 204ms [min: 4ms, max: 1780ms, s.d.: 361ms] │
+└───────────────────────────────────────────────────────────────────┘
+## ledger
+UNBALANCED: 0
+GOLDEN PATH PASSED. Reports: newman/golden-path.txt, newman/golden-path.xml

@@ -1,0 +1,19 @@
+# ./scripts/demo/loan-demo.sh: excerpt from the payment-service-down step onwards
+## D applies while payment-service is down
+{"loanId":"2ce0bfe1-dcc1-4b3f-8d3f-3d0187ca4024","amount":50000.00,"termMonths":6,"purpose":"demo-purpose-fb11a2cc0cea","status":"DISBURSEMENT_PENDING","decision":"APPROVED","decisionReasons":[],"interestRateMonthly":0.015,"totalRepayable":54500.00,"monthlyInstallment":9083.33,"createdAt":"2026-12-14T04:52:54.196995Z"}  -> 201
+## payment-service comes back; the retry job runs every 30 s
+DISBURSED after 37 s
+D's wallet: 50000.00
+one ledger entry, for this loan
+## A's notifications
+LOAN_APPROVED, LOAN_DISBURSED
+## logs
+loan-service-1  | 2026-12-14T04:52:54.200Z  INFO [892f5f65-c06f-427c-8037-c4d8574f2f88] 1 --- [loan-service] [mcat-handler-19] lk.apexbank.loan.domain.LoanService      : Loan decided loanId=****4024 customerId=****4ddd decision=APPROVED reasons=[]
+loan-service-1  | 2026-12-14T04:52:56.204Z  WARN [892f5f65-c06f-427c-8037-c4d8574f2f88] 1 --- [loan-service] [mcat-handler-19] l.a.loan.client.RestPaymentClient        : Disbursement failed loanId=****4024 cause=ResourceAccessException
+loan-service-1  | 2026-12-14T04:52:56.216Z  INFO [892f5f65-c06f-427c-8037-c4d8574f2f88] 1 --- [loan-service] [mcat-handler-19] lk.apexbank.loan.domain.Disbursements    : Disbursement attempt loanId=****4024 status=DISBURSEMENT_PENDING
+loan-service-1  | 2026-12-14T04:53:01.376Z  WARN [70fb6ef4-01bb-4d45-b0ce-0f2398d6441a] 1 --- [loan-service] [   scheduling-1] l.a.loan.client.RestPaymentClient        : Disbursement failed loanId=****4024 cause=ResourceAccessException
+loan-service-1  | 2026-12-14T04:53:01.378Z  INFO [70fb6ef4-01bb-4d45-b0ce-0f2398d6441a] 1 --- [loan-service] [   scheduling-1] lk.apexbank.loan.domain.Disbursements    : Disbursement attempt loanId=****4024 status=DISBURSEMENT_PENDING
+loan-service-1  | 2026-12-14T04:53:31.710Z  INFO [e5380db3-4caa-4656-9337-df7f1d5a1e6c] 1 --- [loan-service] [   scheduling-1] lk.apexbank.loan.domain.Disbursements    : Disbursement attempt loanId=****4024 status=DISBURSED
+lines with the purpose: 0
+## ledger
+UNBALANCED: 0

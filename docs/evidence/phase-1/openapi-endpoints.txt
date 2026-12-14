@@ -1,0 +1,24 @@
+# GET /v3/api-docs from inside the Compose network. The paths match contracts/openapi exactly.
+identity-service: GET /v3/api-docs -> HTTP 200  OpenAPI 3.1.0
+    GET /.well-known/jwks.json
+    POST /api/v1/auth/login
+    POST /api/v1/auth/register
+    POST /internal/v1/service-tokens
+customer-service: GET /v3/api-docs -> HTTP 200  OpenAPI 3.1.0
+    GET /api/v1/customers/me
+    PUT /api/v1/customers/me
+    POST /api/v1/customers/me/kyc
+    GET /internal/v1/customers/{customerId}
+loan-service: GET /v3/api-docs -> HTTP 200  OpenAPI 3.1.0
+    GET /api/v1/loans
+    POST /api/v1/loans
+    GET /api/v1/loans/{loanId}
+payment-service: GET /v3/api-docs -> HTTP 200  OpenAPI 3.1.0
+    POST /api/v1/payments
+    GET /api/v1/payments/{paymentId}
+    GET /api/v1/wallets/me
+    GET /api/v1/wallets/me/transactions
+    POST /internal/v1/disbursements
+notification-service: GET /v3/api-docs -> HTTP 200  OpenAPI 3.1.0
+    GET /api/v1/notifications/me
+    POST /internal/v1/notifications
