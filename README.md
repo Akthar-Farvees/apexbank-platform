@@ -19,20 +19,24 @@ Targets: zero data loss (RPO = 0 within a region), 99.99% availability, sub-seco
 | payment-service | 8084 | `payment_db` | Wallets, double-entry ledger, transfers, disbursements, idempotency |
 | notification-service | 8085 | `notification_db` | Notifications, append-only audit trail |
 
-Each service owns its database; data from other services is obtained only through their APIs. Only the gateway port (8080) is published locally.
+Each service owns its database; data from other services is obtained only through their APIs. Locally, only the gateway (8080) and PostgreSQL (5432, for debugging) are published, both on `127.0.0.1`.
 
 ## Prerequisites
 
 - JDK 21
-- Docker (with Docker Compose)
+- Git
+- Docker, running, with Docker Compose v2 (for `up --wait`)
 - Node.js 16 or later (`scripts/golden-path.sh` runs Newman with `npx`, which downloads it on first use)
 - `curl` and `openssl`
+- Ports 8080 and 5432 free on `127.0.0.1`
+- Internet access for the first build: Maven, the base images and Newman are downloaded
 
 ## Run it locally
 
-Run from the repository root, in this order:
+Clone the repository, then run from its root, in this order:
 
 ```bash
+git clone git@github.com:Akthar-Farvees/apexbank-platform.git && cd apexbank-platform
 ./scripts/gen-jwt-keys.sh        # once: creates deploy/local/secrets/*.pem
 ./scripts/init-local-env.sh      # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                 # build and all tests (needs Docker, for Testcontainers)
@@ -63,7 +67,7 @@ Login and registration allow 5 requests a minute from one address. A third run w
 
 In the Postman app: import the collection and [`tests/e2e/local.postman_environment.json`](tests/e2e/local.postman_environment.json), then run the whole collection with the Collection Runner. Step 16 reads the database, so also run `./scripts/check-ledger.sh`.
 
-The API gateway on `127.0.0.1:8080` is the only service reachable from the host; the others publish no ports. To call one directly, use a throwaway container on the Compose network, for example `docker run --rm --network apexbank_default curlimages/curl:8.24.0 http://identity-service:8081/.well-known/jwks.json`.
+The API gateway on `127.0.0.1:8080` is the only application service reachable from the host; the others publish no ports. To call one directly, use a throwaway container on the Compose network, for example `docker run --rm --network apexbank_default curlimages/curl:8.24.0 http://identity-service:8081/.well-known/jwks.json`.
 
 If your `.env` was created before `LOCAL_UID` and `LOCAL_GID` existed, append them: `printf 'LOCAL_UID=%s\nLOCAL_GID=%s\n' "$(id -u)" "$(id -g)" >> deploy/local/.env`.
 
@@ -92,4 +96,5 @@ No secrets are committed. Local secrets live only in the git-ignored `deploy/loc
 
 - [`AGENTS.md`](AGENTS.md) — rules for contributors and AI agents
 - [`docs/plan.md`](docs/plan.md) — phase-by-phase plan
-- `docs/adr/`, `contracts/openapi/` — added in Phase 0
+- [`docs/architecture.md`](docs/architecture.md), [`docs/adr/`](docs/adr/README.md) and [`contracts/openapi/`](contracts/openapi/)
+- [`docs/evidence/phase-1/`](docs/evidence/phase-1/README.md) — Phase 1 verification, including how to open Swagger UI

@@ -1,0 +1,56 @@
+# Fresh clone of main at a5d81ab, Compose project apexbank-clean, 2026-12-14
+$ ./scripts/gen-jwt-keys.sh
+Created <clone>/deploy/local/secrets/jwt-private.pem and <clone>/deploy/local/secrets/jwt-public.pem
+exit=0
+$ ./scripts/init-local-env.sh
+Created <clone>/deploy/local/.env
+exit=0
+
+$ ./mvnw -B verify   (empty Maven repository)
+[INFO] Building common 0.1.0-SNAPSHOT                                     [2/8]
+[INFO] Tests run: 59, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Building api-gateway 0.1.0-SNAPSHOT                                [3/8]
+[INFO] Tests run: 87, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Building identity-service 0.1.0-SNAPSHOT                           [4/8]
+[INFO] Tests run: 41, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Building customer-service 0.1.0-SNAPSHOT                           [5/8]
+[INFO] Tests run: 41, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Building loan-service 0.1.0-SNAPSHOT                               [6/8]
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 59, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Building payment-service 0.1.0-SNAPSHOT                            [7/8]
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 38, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Building notification-service 0.1.0-SNAPSHOT                       [8/8]
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+[INFO] All coverage checks have been met.
+[INFO] Reactor Summary for ApexBank Platform 0.1.0-SNAPSHOT:
+[INFO] ApexBank Platform .................................. SUCCESS [ 27.493 s]
+[INFO] common ............................................. SUCCESS [ 43.320 s]
+[INFO] api-gateway ........................................ SUCCESS [01:08 min]
+[INFO] identity-service ................................... SUCCESS [01:16 min]
+[INFO] customer-service ................................... SUCCESS [ 34.478 s]
+[INFO] loan-service ....................................... SUCCESS [ 50.584 s]
+[INFO] payment-service .................................... SUCCESS [ 44.054 s]
+[INFO] notification-service ............................... SUCCESS [ 37.990 s]
+[INFO] BUILD SUCCESS
+[INFO] Total time:  06:29 min
+
+$ docker compose ... ps
+SERVICE                STATUS                        PORTS
+api-gateway            Up 25 seconds (healthy)       127.0.0.1:8080->8080/tcp
+customer-service       Up 56 seconds (healthy)       8082/tcp
+identity-service       Up 56 seconds (healthy)       8081/tcp
+loan-service           Up 56 seconds (healthy)       8083/tcp
+notification-service   Up 56 seconds (healthy)       8085/tcp
+payment-service        Up 56 seconds (healthy)       8084/tcp
+postgres               Up About a minute (healthy)   127.0.0.1:5432->5432/tcp

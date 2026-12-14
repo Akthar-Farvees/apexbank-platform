@@ -1,0 +1,39 @@
+# Through the gateway, from the host
+GET localhost:8080/api/v1/loans
+{"detail":"Authentication is required","instance":"/api/v1/loans","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"4bf30bec-9bd5-476f-9e66-3850630e4312"}  -> HTTP 401
+GET localhost:8080/api/v1/wallets/me
+{"detail":"Authentication is required","instance":"/api/v1/wallets/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"decd8b18-c674-4ec5-a04b-f47c3e236737"}  -> HTTP 401
+GET localhost:8080/api/v1/customers/me
+{"detail":"Authentication is required","instance":"/api/v1/customers/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"461705d5-185d-4917-97f6-0662de89b9fa"}  -> HTTP 401
+GET localhost:8080/api/v1/notifications/me
+{"detail":"Authentication is required","instance":"/api/v1/notifications/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"57ef4f0e-3a1a-4519-982f-6fea08e4ecca"}  -> HTTP 401
+GET localhost:8080/api/v1/loans [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/loans","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"4fcf1584-7904-49cf-a740-f5f4bb83d031"}  -> HTTP 401
+GET localhost:8080/api/v1/wallets/me [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/wallets/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"61f80151-aae9-4b08-bb13-a1ed52683c22"}  -> HTTP 401
+GET localhost:8080/api/v1/customers/me [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/customers/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"63c596ae-5422-4591-90fb-5016f93bf29c"}  -> HTTP 401
+GET localhost:8080/api/v1/notifications/me [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/notifications/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"1162d532-2e82-452d-9cbf-6643f236d4a9"}  -> HTTP 401
+
+# Directly at each service, inside the Compose network (the gateway is not involved)
+GET http://loan-service:8083/api/v1/loans [no token]
+{"detail":"Authentication is required","instance":"/api/v1/loans","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"b6c4441f-1623-47b1-9c1d-a4601a323c6c"}  -> HTTP 401
+GET http://loan-service:8083/api/v1/loans [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/loans","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"2b2fb1b6-e4cf-4915-bf13-8516356f7cad"}  -> HTTP 401
+GET http://payment-service:8084/api/v1/wallets/me [no token]
+{"detail":"Authentication is required","instance":"/api/v1/wallets/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"4e21d4ff-2ccb-456e-b25f-dcac5cb7364e"}  -> HTTP 401
+GET http://payment-service:8084/api/v1/wallets/me [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/wallets/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"d5dbc63a-e128-42c5-b3ff-19e1c41ddcbf"}  -> HTTP 401
+GET http://customer-service:8082/api/v1/customers/me [no token]
+{"detail":"Authentication is required","instance":"/api/v1/customers/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"30dff6c7-4595-4c9d-bd19-416b984291af"}  -> HTTP 401
+GET http://customer-service:8082/api/v1/customers/me [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/customers/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"36e4f175-c9e7-41bf-ab41-caeba61cd61c"}  -> HTTP 401
+GET http://notification-service:8085/api/v1/notifications/me [no token]
+{"detail":"Authentication is required","instance":"/api/v1/notifications/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"7617df3f-a984-4cd7-9e32-77ab87c36afe"}  -> HTTP 401
+GET http://notification-service:8085/api/v1/notifications/me [invalid token]
+{"detail":"Authentication is required","instance":"/api/v1/notifications/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"693a7e9e-5e6c-409e-9738-096c855e51e7"}  -> HTTP 401
+GET http://identity-service:8081/api/v1/auth/me [no token]
+{"detail":"Authentication is required","instance":"/api/v1/auth/me","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"f96226cc-d1db-4c3c-bd3d-7a9d4da5f05a"}  -> HTTP 401
+POST http://payment-service:8084/internal/v1/disbursements [no token]
+{"detail":"Authentication is required","instance":"/internal/v1/disbursements","status":401,"title":"Unauthorized","errorCode":"UNAUTHENTICATED","correlationId":"1af187c7-9c3f-4df2-bf4b-c67e96266f24"}  -> HTTP 401

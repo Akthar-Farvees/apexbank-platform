@@ -1,0 +1,24 @@
+== Every ledger entry (one DEBIT and one CREDIT per transaction)
+     type     |   txn    | direction |  amount  |      wallet
+--------------+----------+-----------+----------+-------------------
+ DISBURSEMENT | cb69491d | DEBIT     | 50000.00 | loan pool
+ DISBURSEMENT | cb69491d | CREDIT    | 50000.00 | customer 9a6e47b9
+ TRANSFER     | 3bca0744 | DEBIT     | 10000.00 | customer 9a6e47b9
+ TRANSFER     | 3bca0744 | CREDIT    | 10000.00 | customer b778aba0
+(4 rows)
+
+== Debits and credits per transaction
+   txn    |  debits  | credits
+----------+----------+----------
+ cb69491d | 50000.00 | 50000.00
+ 3bca0744 | 10000.00 | 10000.00
+(2 rows)
+
+== Idempotent replay: the payment was sent twice with one key (plus once with a changed amount)
+     type     | transactions | distinct_keys
+--------------+--------------+---------------
+ DISBURSEMENT |            1 |             1
+ TRANSFER     |            1 |             1
+(2 rows)
+
+UNBALANCED: 0
