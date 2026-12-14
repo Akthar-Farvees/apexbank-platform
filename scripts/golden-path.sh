@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Usage: scripts/golden-path.sh
+# Runs the golden path (AGENTS.md Section 10) against http://localhost:8080 with Newman, then checks that the
+# ledger balances. Needs Docker, Node.js and deploy/local/.env (scripts/init-local-env.sh).
+# Starts the Compose stack if it is not up and healthy, and leaves it running. A stack that is already up is
+# used as it is: after a code change, rebuild it first with `docker compose ... up -d --build`.
+# Reports: newman/golden-path.txt (what was printed) and newman/golden-path.xml (JUnit).
+# Exit status: 0 only if every assertion passed and the ledger balances.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+NEWMAN=newman@6.2.3
+BASE=http://localhost:8080
+HEALTH_TIMEOUT=120
+REPORT=newman/golden-path.txt
+compose=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+
+command -v npx > /dev/null || { echo "npx not found: install Node.js" >&2; exit 2; }
+[[ -f deploy/local/.env ]] || { echo "deploy/local/.env not found: run scripts/init-local-env.sh" >&2; exit 2; }
+
+wanted="$("${compose[@]}" config --services | sort)"
+healthy="$("${compose[@]}" ps --format '{{.Service}} {{.Health}}' | awk '$2 == "healthy" { print $1 }' | sort)"
+if [[ "$wanted" != "$healthy" ]]; then
+  echo "## starting the stack"
+  "${compose[@]}" up -d --build --wait
+fi
+
+echo "## waiting for the gateway (up to $HEALTH_TIMEOUT s)"
+deadline=$(( SECONDS + HEALTH_TIMEOUT ))
+until [[ "$(curl -sS --max-time 5 "$BASE/actuator/health" 2> /dev/null || true)" == *'"status":"UP"'* ]]; do
+  (( SECONDS < deadline )) || { echo "gateway not UP after $HEALTH_TIMEOUT s" >&2; exit 1; }
+  sleep 2
+done
+
+mkdir -p newman
+rm -f "$REPORT" newman/golden-path.xml
+
+run_newman() {
+  npx --yes "$NEWMAN" run tests/e2e/golden-path.postman_collection.json \
+    -e tests/e2e/local.postman_environment.json \
+    --color off --reporters cli,junit --reporter-junit-export newman/golden-path.xml 2>&1 | tee "$REPORT"
+}
+
+status=0
+run_newman || status=$?
+
+# A 429 on login or register (earlier runs used up the minute's allowance): wait as told, then rerun once.
+wait_for="$(sed -n 's/.*golden-path: rate limited, retry-after=\([0-9][0-9]*\).*/\1/p' "$REPORT" | head -n 1)"
+if (( status != 0 )) && [[ -n "$wait_for" ]]; then
+  echo "## rate limited: waiting $(( wait_for + 1 )) s, then running once more"
+  sleep $(( wait_for + 1 ))
+  status=0
+  run_newman || status=$?
+fi
+
+echo "## ledger"
+ledger=0
+./scripts/check-ledger.sh || ledger=$?
+
+if (( status != 0 || ledger != 0 )); then
+  echo "GOLDEN PATH FAILED (newman $status, ledger $ledger). See $REPORT" >&2
+  exit 1
+fi
+echo "GOLDEN PATH PASSED. Reports: $REPORT, newman/golden-path.xml"

@@ -25,21 +25,43 @@ Each service owns its database; data from other services is obtained only throug
 
 - JDK 21
 - Docker (with Docker Compose)
-- Node.js (for Newman, the Postman CLI runner)
+- Node.js 16 or later (`scripts/golden-path.sh` runs Newman with `npx`, which downloads it on first use)
+- `curl` and `openssl`
 
-## Local commands
+## Run it locally
 
-> Status: the build, the local scripts, PostgreSQL, all five services and the API gateway work now. The golden path arrives with a later Phase 1 task.
+Run from the repository root, in this order:
 
 ```bash
-./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
-./scripts/init-local-env.sh                     # once: creates deploy/local/.env with random secrets
-./mvnw -B verify                                # build + all tests
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build
-./scripts/golden-path.sh                        # Newman E2E against http://localhost:8080
-./scripts/check-ledger.sh                       # every ledger transaction balances
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down -v  # -v deletes the data
+./scripts/gen-jwt-keys.sh        # once: creates deploy/local/secrets/*.pem
+./scripts/init-local-env.sh      # once: creates deploy/local/.env with random secrets
+./mvnw -B verify                 # build and all tests (needs Docker, for Testcontainers)
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build --wait
+./scripts/golden-path.sh         # end-to-end test through the gateway, then the ledger check
 ```
+
+`./scripts/check-ledger.sh` checks on its own that every ledger transaction balances. To stop:
+
+```bash
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down   # add -v to delete the data
+```
+
+## Golden path
+
+[`tests/e2e/golden-path.postman_collection.json`](tests/e2e/golden-path.postman_collection.json) walks through AGENTS.md Section 10: two new customers register, pass KYC, one borrows and pays the other, and replays, refusals, access control and notifications are checked. Every run creates new customers, so it can be repeated on the same database.
+
+`scripts/golden-path.sh` starts the stack if it is not up and healthy, and leaves it running. A stack that is already up is used as it is, so rebuild with the `up -d --build --wait` command after a code change.
+
+Reports are written to the git-ignored `newman/` directory:
+
+```bash
+less newman/golden-path.txt      # each request and assertion, and the totals
+less newman/golden-path.xml      # JUnit XML, for an IDE or a CI server
+```
+
+Login and registration allow 5 requests a minute from one address. A third run within a minute is refused with `429`; the script then waits as long as `Retry-After` says and runs once more.
+
+In the Postman app: import the collection and [`tests/e2e/local.postman_environment.json`](tests/e2e/local.postman_environment.json), then run the whole collection with the Collection Runner. Step 16 reads the database, so also run `./scripts/check-ledger.sh`.
 
 The API gateway on `127.0.0.1:8080` is the only service reachable from the host; the others publish no ports. To call one directly, use a throwaway container on the Compose network, for example `docker run --rm --network apexbank_default curlimages/curl:8.24.0 http://identity-service:8081/.well-known/jwks.json`.
 
