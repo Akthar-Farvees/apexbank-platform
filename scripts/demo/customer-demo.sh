@@ -1,9 +1,17 @@
-C="docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env"
-$C up -d --build --wait
-$C restart api-gateway && $C up -d --wait   # clears the in-memory rate limits
+#!/usr/bin/env bash
+# Usage: ./scripts/demo/customer-demo.sh
+# Shows profile, KYC and ownership rules through the gateway. Needs Docker and deploy/local/.env
+# (scripts/init-local-env.sh). Builds and starts the Compose stack, and stops it at the end; the
+# database volume is kept. If a step fails the stack is left running, to look at.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
+C=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+"${C[@]}" up -d --build --wait
+"${C[@]}" restart api-gateway && "${C[@]}" up -d --wait   # clears the in-memory rate limits
 
 BASE=http://localhost:8080
-PASSWORD='Demo-passw0rd-1'
+PASSWORD="Demo-1-$(openssl rand -hex 12)"   # throwaway accounts, new on every run
 JSON='Content-Type: application/json'
 field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 signup() {   # $1 = email; prints an access token
@@ -12,6 +20,7 @@ signup() {   # $1 = email; prints an access token
 }
 A=$(signup "a-$(date +%s)@example.com")
 B=$(signup "b-$(date +%s)@example.com")
+[[ -n "$A" && -n "$B" ]] || { echo "registration or login failed" >&2; exit 1; }
 call() {   # $1 = token, then curl arguments
   local token=$1; shift
   curl -sS -w '  -> %{http_code}\n' -H "Authorization: Bearer $token" -H "$JSON" "$@"
@@ -43,8 +52,9 @@ internal "$A"    # 200
 internal "$B"    # 403
 curl -sS -o /dev/null -w 'through the gateway -> %{http_code}\n' -H "Authorization: Bearer $A" $BASE/internal/v1/customers/$A_ID
 
-echo "full NIC or phone numbers in the logs: $($C logs customer-service api-gateway | grep -cE "$NIC_A|$NIC_B|94771234567|94777654321")"
-$C logs customer-service | grep -E 'Profile saved|KYC checked' | tail -4
+# grep -c exits 1 when it counts nothing, which is the good case here
+echo "full NIC or phone numbers in the logs: $("${C[@]}" logs customer-service api-gateway | grep -cE "$NIC_A|$NIC_B|94771234567|94777654321" || true)"
+"${C[@]}" logs customer-service | grep -E 'Profile saved|KYC checked' | tail -4
+echo "DETAIL lines in the database log: $("${C[@]}" logs postgres | grep -c 'DETAIL:' || true)"
 
-$C logs postgres | grep -c 'DETAIL:'
-$C down
+"${C[@]}" down
