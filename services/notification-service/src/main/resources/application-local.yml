@@ -1,0 +1,12 @@
+# Docker Compose. No secrets here: they come from the environment.
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/notification_db
+
+springdoc:
+  api-docs:
+    enabled: true
+
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
