@@ -75,7 +75,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Area | Choice |
 |---|---|
 | Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
-| Framework | **Spring Boot 4.0.10**, Spring Cloud **2025.1.5**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
+| Framework | **Spring Boot 4.1.3**, Spring Cloud **2025.1.5**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
 | Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
 | Web (services) | Spring Web MVC (`spring-boot-starter-webmvc`) with virtual threads |
 | Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |
@@ -94,11 +94,11 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 
 | Component | Version | Managed by |
 |---|---|---|
-| Spring Boot | 4.0.10 | parent POM property |
+| Spring Boot | 4.1.3 | parent POM property |
 | Spring Cloud | 2025.1.5 (Gateway 5.0.5, CircuitBreaker 5.0.3, Resilience4j 2.3.0) | parent POM property |
 | Spring Cloud AWS | 4.2.2 | parent POM property |
 | Testcontainers | 2.0.5 | parent POM property |
-| springdoc-openapi | 3.0.3 (springdoc's matrix pairs Boot 4.0.x with 3.0.x) | parent POM property |
+| springdoc-openapi | 3.2.0 (springdoc's matrix pairs Boot 4.1.x with 3.1.x–3.2.x; 3.2.1 is built on Boot 4.2) | parent POM property |
 | Bucket4j (`bucket4j_jdk17-core`) | 8.23.0 | parent POM property |
 | WireMock (`wiremock-standalone`) | 3.13.2 | parent POM property |
 | JaCoCo | 0.8.16 | parent POM property |
@@ -112,7 +112,13 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 - **Testcontainers 2.x:** artifacts are prefixed, e.g. `testcontainers-postgresql`, `testcontainers-junit-jupiter`.
 - **JUnit 6:** managed by the Boot BOM.
 
-> **Support window:** Spring Boot 4.0 OSS support ends **2026-12-31**. At the start of Phase 3, re-check the Boot line against the Spring Cloud AWS compatibility table before adding Spring Cloud AWS.
+> **Support window:** Spring Boot 4.1 OSS support ends **2027-07-31**. The project is assumed to end before mid-2027.
+>
+> **Why not 4.2 (decided 2026-12-14):** Spring Cloud AWS has no GA release for Boot 4.2 (only 4.3.0-M1), and Phase 3 needs it for Secrets Manager.
+>
+> **Spring Cloud AWS on 4.1:** its compatibility table lists 4.2.2 for Boot 4.0.x only. A scratch check on 2026-12-14 (not committed) added `spring-cloud-aws-starter-secrets-manager` 4.2.2 to identity-service on Boot 4.1.3: it compiled, the context started and the module's tests passed with the import disabled for tests, and with it enabled a property was loaded from a local Secrets Manager stub. Nothing was tested against real AWS.
+>
+> **Phase 3 re-check:** before adding Spring Cloud AWS, check its compatibility table and releases again. In the cloud profile, do not mark the secret import `optional:`, so a service without its secret fails to start.
 
 **Approved extra libraries:** Bucket4j, WireMock, Testcontainers, springdoc-openapi, Resilience4j, Micrometer (comes with Actuator). Anything else needs human approval.
 **Do not use:** Lombok (use records/plain Java), field injection (`@Autowired` on fields), Spring Cloud Netflix (Eureka/Zuul/Hystrix), H2 for integration tests (use Testcontainers PostgreSQL).
