@@ -83,7 +83,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Persistence | Spring Data JPA, PostgreSQL 16, Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`) |
 | Resilience | Resilience4j via `spring-cloud-starter-circuitbreaker-resilience4j` (retry, circuit breaker, timeouts) |
 | HTTP client | Spring `RestClient` (services); `WebClient` only inside the gateway |
-| API docs | springdoc-openapi (`springdoc-openapi-starter-webmvc-ui`; WebFlux variant in gateway) |
+| API docs | springdoc-openapi (`springdoc-openapi-starter-webmvc-ui`; the gateway has no springdoc, as it has no API of its own) |
 | Rate limiting | In-memory token bucket in the gateway (Bucket4j allowed) |
 | Testing | JUnit 6 (Jupiter API), AssertJ, Mockito, Spring Boot Test, Testcontainers 2.x (PostgreSQL) with `@ServiceConnection`, WireMock for downstream HTTP, JaCoCo |
 | E2E | Postman collection run with Newman |
@@ -279,15 +279,15 @@ After commit (`@TransactionalEventListener(phase = AFTER_COMMIT)` plus `@Async`)
 
 ### 6.6 api-gateway
 - Routes:
-  - `/api/v1/auth/**`, `/.well-known/jwks.json` → identity-service (no JWT required)
+  - `/api/v1/auth/**`, `/.well-known/jwks.json` → identity-service. **Only** `POST /api/v1/auth/register`, `POST /api/v1/auth/login` and `GET /.well-known/jwks.json` are public; every other `/api/v1/auth/**` path requires a user token.
   - `/api/v1/customers/**` → customer-service
   - `/api/v1/loans/**` → loan-service
   - `/api/v1/payments/**`, `/api/v1/wallets/**` → payment-service
   - `/api/v1/notifications/**` → notification-service
   - `/internal/**` → **always `404`** (never routed)
-- Validates JWTs (issuer, audience, signature via identity's JWKS) on every route except auth, JWKS and `/actuator/health/**`.
+- Validates JWTs (issuer, audience, signature via identity's JWKS) on every route except the three public endpoints above and `/actuator/health/**`.
 - Adds `X-Correlation-Id` (UUID) if absent and forwards it downstream; returns it in the response.
-- Rate limits (in-memory token bucket per instance): 20 req/s per JWT `sub` (burst 40); `POST /api/v1/auth/login` 5 req/min per client IP. Exceeded → `429` with `Retry-After`.
+- Rate limits (in-memory token bucket per instance): 20 req/s per JWT `sub` (burst 40); `POST /api/v1/auth/login` and `POST /api/v1/auth/register` 5 req/min per client IP, each with its own bucket. All limits are configurable (`GATEWAY_LOGIN_LIMIT_PER_MINUTE`, `GATEWAY_REGISTER_LIMIT_PER_MINUTE`, `GATEWAY_USER_RATE_PER_SECOND`, `GATEWAY_USER_BURST`). Exceeded → `429` with `Retry-After`.
 - Downstream timeouts: connect 2 s, response 5 s. Request body limit 1 MB.
 - Every `401` and `403`, including those from Spring Security's filter chain, is ProblemDetail with `errorCode` (`UNAUTHENTICATED` / `FORBIDDEN`) and `correlationId`, using a custom reactive `ServerAuthenticationEntryPoint` and `ServerAccessDeniedHandler`.
 - Gateway does not depend on `common` (common is servlet-oriented).

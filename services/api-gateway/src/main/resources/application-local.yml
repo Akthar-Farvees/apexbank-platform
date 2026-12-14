@@ -1,0 +1,4 @@
+# Docker Compose. Service addresses come from the environment.
+logging:
+  level:
+    lk.apexbank: INFO
