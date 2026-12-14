@@ -88,6 +88,12 @@ A servlet service that depends on `common` gets, through auto-configuration: Pro
 | `apexbank.service-token.identity-base-url` | `http://localhost:8081` | |
 | `apexbank.service-token.refresh-margin` | `30s` | Refresh this long before expiry |
 
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `build-test` job runs `./mvnw -B -C verify`, writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
+
+Every action is pinned to a full commit SHA, with the version in a comment. To change the Maven version, update `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` as well as the URL.
+
 ## Security
 
 No secrets are committed. Local secrets live only in the git-ignored `deploy/local/.env` and `deploy/local/secrets/`. Secret scanning runs via Gitleaks (`pre-commit install` to enable the hook).
