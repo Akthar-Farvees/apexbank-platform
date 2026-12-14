@@ -98,7 +98,7 @@ paths:
                 $ref: '#/components/schemas/TransactionPage'
               example:
                 content:
-                - transactionId: 3b4c5d6e-7f80-491a-ab2c-3d4e5f607182
+                - transactionId: 9b8a7c6d-5e4f-4321-a0b9-c8d7e6f5a4b3
                   type: TRANSFER
                   direction: DEBIT
                   amount: 10000.0
@@ -151,8 +151,8 @@ paths:
       tags:
       - payments
       summary: Send money to another customer
-      description: 409 is returned when concurrent updates still conflict after the bounded retries; retrying with
-        the same Idempotency-Key is safe.
+      description: 409 CONFLICT is returned when a wallet lock is not obtained within the lock timeout (2 s)
+        because other transfers hold it; nothing is posted, and retrying with the same Idempotency-Key is safe.
       parameters:
       - name: Idempotency-Key
         in: header
@@ -342,12 +342,13 @@ paths:
       tags:
       - internal
       summary: Disburse an approved loan
-      description: 'Not routed by the API gateway. Allowed with a user token whose subject equals customerId, or
-        a service token with scope payments:disburse. Idempotency is scoped to customerId, so a retry with either
-        token type cannot pay twice. If a disbursement already exists for loanId with the same customerId, amount
-        and currency, it is returned as the same 201 response and nothing is posted, even after the idempotency
-        record has been purged; different values give 422 IDEMPOTENCY_KEY_REUSED. No Location header: disbursements
-        have no read endpoint.'
+      description: 'Not routed by the API gateway. Accepts only a service token with scope payments:disburse; any
+        user token is rejected with 403 FORBIDDEN, even when its subject equals customerId. Idempotency is scoped
+        to customerId, not to the calling service. If a disbursement already exists for loanId with the same
+        customerId, amount and currency, it is returned as the same 201 response and nothing is posted, even
+        after the idempotency record has been purged; different values give 422 IDEMPOTENCY_KEY_REUSED. 409
+        CONFLICT means a wallet lock was not obtained within the lock timeout; retrying with the same
+        Idempotency-Key is safe. No Location header: disbursements have no read endpoint.'
       parameters:
       - name: Idempotency-Key
         in: header
@@ -399,8 +400,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: '`FORBIDDEN`: not allowed: another customer''s resource, or a service token without the required
-            scope.'
+          description: '`FORBIDDEN`: a user token, or a service token without scope payments:disburse.'
           content:
             application/problem+json:
               schema:
@@ -473,6 +473,8 @@ components:
         transactionId:
           type: string
           format: uuid
+          description: The ledger transaction. For a transfer this is the paymentId, for a disbursement the
+            disbursementId.
         type:
           type: string
           enum:
@@ -494,6 +496,8 @@ components:
         referenceId:
           type: string
           format: uuid
+          description: 'What the movement was for. TRANSFER: the paymentId, equal to transactionId. DISBURSEMENT:
+            the loanId.'
         createdAt:
           type: string
           format: date-time

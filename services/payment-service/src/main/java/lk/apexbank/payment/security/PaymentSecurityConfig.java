@@ -37,16 +37,12 @@ public class PaymentSecurityConfig {
     }
 
     /**
-     * A service token needs the scope. A user token must not carry it: identity never issues one that
-     * does. Which customer a user may disburse to is checked against the body, in the controller.
+     * Only a service with the scope. A user token is refused whatever it claims, or a customer could pay
+     * themselves from the loan pool without an approved loan.
      */
     private static boolean mayDisburse(Authentication authentication) {
-        if (!(authentication instanceof JwtAuthenticationToken)) {
-            return false;
-        }
-        boolean service = Subjects.isService(authentication.getName());
-        boolean scoped = authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
-                .anyMatch(DISBURSE_AUTHORITY::equals);
-        return service == scoped;
+        return authentication instanceof JwtAuthenticationToken && Subjects.isService(authentication.getName())
+                && authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                        .anyMatch(DISBURSE_AUTHORITY::equals);
     }
 }

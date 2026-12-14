@@ -49,9 +49,8 @@ public class DisbursementService {
     }
 
     /**
-     * The idempotency record is scoped to the customer, not the caller, so a retry with a service token
-     * finds the record of the first attempt made with the user's token. The ledger itself is the backstop:
-     * a loan already paid is returned as it is, even after that record is purged.
+     * The idempotency record is scoped to the customer, not the calling service. The ledger itself is the
+     * backstop: a loan already paid is returned as it is, even after that record is purged.
      */
     public Disbursement disburse(String idempotencyKey, UUID loanId, UUID customerId, BigDecimal requested) {
         BigDecimal amount = Money.of(requested);

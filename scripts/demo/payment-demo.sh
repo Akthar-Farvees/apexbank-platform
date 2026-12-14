@@ -79,6 +79,11 @@ disburse() {
 }
 DISBURSED=$(disburse); expect 201 "$DISBURSED"
 balances 50000.00 0.00
+echo "## A's own token cannot disburse, not even to A"
+expect 403 "$(in_network "header = \"Authorization: Bearer $A\"" -H "$JSON" -H "Idempotency-Key: mine-$LOAN" \
+  -d "{\"loanId\":\"$(cat /proc/sys/kernel/random/uuid)\",\"customerId\":\"$A_ID\",\"amount\":50000.00,\"currency\":\"LKR\"}" \
+  http://payment-service:8084/internal/v1/disbursements)"
+balances 50000.00 0.00
 expect 404 "$(curl -sS -w '\n%{http_code}' -X POST $BASE/internal/v1/disbursements)"
 
 echo "## A pays B 10,000.00, then sends the same request again"

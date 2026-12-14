@@ -30,8 +30,7 @@ class DisbursementIT extends IntegrationTest {
         UUID loan = UUID.randomUUID();
         BigDecimal pool = pool();
 
-        var response = post(PATH, Tokens.user(customer.toString()), "loan-" + loan,
-                disbursementBody(loan, customer, "50000.00"));
+        var response = disburse(loan, customer, "50000.00", "loan-" + loan);
 
         assertThat(response.getStatus()).isEqualTo(201);
         assertThat(response.getHeader("Location")).isNull();
@@ -50,10 +49,8 @@ class DisbursementIT extends IntegrationTest {
     void paysALoanOnceEvenAfterTheIdempotencyRecordIsPurged() {
         UUID customer = UUID.randomUUID();
         UUID loan = UUID.randomUUID();
-        var first = post(PATH, Tokens.user(customer.toString()), "loan-" + loan,
-                disbursementBody(loan, customer, "7000.00"));
+        var first = disburse(loan, customer, "7000.00", "loan-" + loan);
 
-        // loan-service retries with its own token: the record is the customer's, not the caller's.
         var retry = disburse(loan, customer, "7000.00", "loan-" + loan);
         assertThat(jdbc.update("delete from idempotency_record where caller_id = ?", customer)).isEqualTo(1);
         var afterPurge = disburse(loan, customer, "7000.00", "loan-" + loan);
@@ -77,7 +74,7 @@ class DisbursementIT extends IntegrationTest {
                 disburse(loan, customer, "7000.01", "loan-" + loan),
                 disburse(loan, customer, "7000.01", "new-key"),
                 disburse(loan, other, "7000.00", "loan-" + loan),
-                post(PATH, Tokens.user(other.toString()), "mine", disbursementBody(loan, other, "7000.00")))) {
+                disburse(loan, other, "7000.00", "mine"))) {
             assertProblem(response, 422, "IDEMPOTENCY_KEY_REUSED");
             assertThat(text(response)).doesNotContain(customer.toString(), "7000.00");
         }
@@ -142,25 +139,22 @@ class DisbursementIT extends IntegrationTest {
     }
 
     @Test
-    void allowsOnlyTheCustomerOrAServiceWithTheScope() {
+    void allowsOnlyAServiceWithTheScope() {
         UUID me = UUID.randomUUID();
-        UUID someoneElse = UUID.randomUUID();
-        String body = disbursementBody(UUID.randomUUID(), someoneElse, "1.00");
-        String mine = disbursementBody(UUID.randomUUID(), me, "1.00");
+        String body = disbursementBody(UUID.randomUUID(), me, "1.00");
 
+        // Not even the customer's own token, with or without a scope claim that identity never gives a user.
         assertProblem(post(PATH, Tokens.user(me.toString()), "k", body), 403, "FORBIDDEN");
-        // A user token claiming the scope is refused, for another customer and even for itself.
-        String scopedUser = Tokens.token(me.toString(),
-                claims -> claims.claim("scope", List.of("payments:disburse")));
-        assertProblem(post(PATH, scopedUser, "k", body), 403, "FORBIDDEN");
-        assertProblem(post(PATH, scopedUser, "k", mine), 403, "FORBIDDEN");
+        assertProblem(post(PATH, Tokens.user(UUID.randomUUID().toString()), "k", body), 403, "FORBIDDEN");
+        assertProblem(post(PATH, Tokens.token(me.toString(),
+                claims -> claims.claim("scope", List.of("payments:disburse"))), "k", body), 403, "FORBIDDEN");
         assertProblem(post(PATH, Tokens.service("payment-service", "notifications:send"), "k", body),
                 403, "FORBIDDEN");
         assertProblem(post(PATH, Tokens.service("loan-service"), "k", body), 403, "FORBIDDEN");
         assertProblem(post(PATH, null, "k", body), 401, "UNAUTHENTICATED");
         assertProblem(post("/internal/v1/other", loanService(), "k", body), 403, "FORBIDDEN");
-        assertThat(jdbc.queryForObject("select count(*) from wallet where customer_id in (?, ?)", Integer.class,
-                me, someoneElse)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from wallet where customer_id = ?", Integer.class, me))
+                .isZero();
     }
 
     @Test

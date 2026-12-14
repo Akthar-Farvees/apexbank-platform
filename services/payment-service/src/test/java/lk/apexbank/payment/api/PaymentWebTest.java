@@ -114,13 +114,13 @@ class PaymentWebTest {
     }
 
     @Test
-    void disbursesForTheCustomerOrAServiceWithTheScope() throws Exception {
+    void disbursesOnlyForAServiceWithTheScope() throws Exception {
         when(disbursements.disburse("k", ID, ME, new BigDecimal("5.00"))).thenReturn(
                 new Disbursement(ID, ID, ME, new BigDecimal("5.00"), "LKR", "COMPLETED", WHEN));
 
-        send(disbursement(ME).with(user())).andExpect(status().isCreated());
         send(disbursement(ME).with(service("payments:disburse"))).andExpect(status().isCreated());
-        problem(send(disbursement(OTHER).with(user())), 403, "FORBIDDEN");
+        // The customer's own token
+        problem(send(disbursement(ME).with(user())), 403, "FORBIDDEN");
         problem(send(disbursement(ME).with(service("notifications:send"))), 403, "FORBIDDEN");
         problem(send(disbursement(ME)), 401, "UNAUTHENTICATED");
     }
