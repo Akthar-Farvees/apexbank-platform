@@ -1,0 +1,905 @@
+{
+  "info": {
+    "_postman_id": "5b0f6a52-3c1e-4f57-9a8e-1d2b7c9e4f10",
+    "name": "ApexBank golden path",
+    "description": "AGENTS.md Section 10, through the API gateway only. Run the whole collection, in order (Collection Runner, or scripts/golden-path.sh). Every run creates new customers. Step 16 also needs scripts/check-ledger.sh, which reads the database. Login and registration allow 5 requests a minute, so wait a minute after two quick runs.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Gateway health is UP",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/actuator/health"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// New people on every run: emails, password, NICs and Idempotency-Keys",
+              "const uuid = () => pm.variables.replaceIn('{{$randomUUID}}');",
+              "const digits = (count) => Array.from({length: count}, () => Math.floor(Math.random() * 10)).join('');",
+              "const run = Date.now() + '-' + digits(4);",
+              "pm.collectionVariables.set('emailA', `golden.a.${run}@example.com`);",
+              "pm.collectionVariables.set('emailB', `golden.b.${run}@example.com`);",
+              "pm.collectionVariables.set('password', 'Gp1-' + uuid());",
+              "// New-format NICs (12 digits). The prefixes keep the two apart.",
+              "pm.collectionVariables.set('nicA', '19' + digits(10));",
+              "pm.collectionVariables.set('nicB', '20' + digits(10));",
+              "for (const key of ['loanKey', 'paymentKey', 'overdraftKey']) {",
+              "    pm.collectionVariables.set(key, uuid());",
+              "}",
+              "for (const stale of ['userIdA', 'userIdB', 'tokenA', 'tokenB', 'loanId', 'paymentId']) {",
+              "    pm.collectionVariables.unset(stale);",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('health is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Register A",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/register",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\": \"{{emailA}}\", \"password\": \"{{password}}\", \"fullName\": \"Golden Path A\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "    if (pm.response.code === 429) {",
+              "        console.log('golden-path: rate limited, retry-after=' + pm.response.headers.get('Retry-After'));",
+              "        pm.execution.setNextRequest(null);",
+              "    }",
+              "pm.test('status is 201', () => pm.response.to.have.status(201));",
+              "",
+              "pm.test('returns the new userId', () => pm.expect(pm.response.json().userId).to.be.a('string'));",
+              "pm.collectionVariables.set('userIdA', pm.response.json().userId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Register B",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/register",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\": \"{{emailB}}\", \"password\": \"{{password}}\", \"fullName\": \"Golden Path B\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "    if (pm.response.code === 429) {",
+              "        console.log('golden-path: rate limited, retry-after=' + pm.response.headers.get('Retry-After'));",
+              "        pm.execution.setNextRequest(null);",
+              "    }",
+              "pm.test('status is 201', () => pm.response.to.have.status(201));",
+              "",
+              "pm.test('returns the new userId', () => pm.expect(pm.response.json().userId).to.be.a('string'));",
+              "pm.collectionVariables.set('userIdB', pm.response.json().userId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Log in A",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\": \"{{emailA}}\", \"password\": \"{{password}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "    if (pm.response.code === 429) {",
+              "        console.log('golden-path: rate limited, retry-after=' + pm.response.headers.get('Retry-After'));",
+              "        pm.execution.setNextRequest(null);",
+              "    }",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('returns a bearer token', () => {",
+              "    pm.expect(pm.response.json().tokenType).to.eql('Bearer');",
+              "    pm.expect(pm.response.json().accessToken).to.be.a('string').and.not.empty;",
+              "});",
+              "pm.collectionVariables.set('tokenA', pm.response.json().accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Log in B",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\": \"{{emailB}}\", \"password\": \"{{password}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "    if (pm.response.code === 429) {",
+              "        console.log('golden-path: rate limited, retry-after=' + pm.response.headers.get('Retry-After'));",
+              "        pm.execution.setNextRequest(null);",
+              "    }",
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('returns a bearer token', () => {",
+              "    pm.expect(pm.response.json().tokenType).to.eql('Bearer');",
+              "    pm.expect(pm.response.json().accessToken).to.be.a('string').and.not.empty;",
+              "});",
+              "pm.collectionVariables.set('tokenB', pm.response.json().accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Profile without a token is refused",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/customers/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 401', () => pm.response.to.have.status(401));",
+              "pm.test('errorCode is UNAUTHENTICATED', () => pm.expect(pm.response.json().errorCode).to.eql('UNAUTHENTICATED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Profile A",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/customers/me",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"fullName\": \"Golden Path A\", \"phone\": \"+94771234567\", \"nic\": \"{{nicA}}\", \"address\": \"12 Temple Road, Colombo\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('is the caller\\'s own profile', () => pm.expect(pm.response.json().customerId).to.eql(pm.collectionVariables.get('userIdA')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Profile B",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/customers/me",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"fullName\": \"Golden Path B\", \"phone\": \"+94771234567\", \"nic\": \"{{nicB}}\", \"address\": \"12 Temple Road, Colombo\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('is the caller\\'s own profile', () => pm.expect(pm.response.json().customerId).to.eql(pm.collectionVariables.get('userIdB')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 KYC A",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/customers/me/kyc",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"documentType\": \"NIC\", \"documentNumber\": \"{{nicA}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('KYC is VERIFIED', () => pm.expect(pm.response.json().kycStatus).to.eql('VERIFIED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 KYC B",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/customers/me/kyc",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"documentType\": \"NIC\", \"documentNumber\": \"{{nicB}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('KYC is VERIFIED', () => pm.expect(pm.response.json().kycStatus).to.eql('VERIFIED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 B opens a wallet",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/wallets/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('balance is exactly 0.00', () => {",
+              "    pm.expect(pm.response.json().balance).to.eql(0);",
+              "    pm.expect(pm.response.text()).to.include('\"balance\":0.00');",
+              "});",
+              "pm.test('in LKR', () => pm.expect(pm.response.json().currency).to.eql('LKR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 A applies for 50,000.00 over 6 months",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{loanKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/loans",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"amount\": 50000.00, \"termMonths\": 6, \"purpose\": \"Festival stock\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 201', () => pm.response.to.have.status(201));",
+              "pm.test('amount is exactly 50000.00', () => {",
+              "    pm.expect(pm.response.json().amount).to.eql(50000);",
+              "    pm.expect(pm.response.text()).to.include('\"amount\":50000.00');",
+              "});",
+              "",
+              "pm.test('approved and disbursed', () => {",
+              "    const loan = pm.response.json();",
+              "    pm.expect(loan.decision).to.eql('APPROVED');",
+              "    pm.expect(loan.status).to.eql('DISBURSED');",
+              "    pm.expect(loan.decisionReasons).to.eql([]);",
+              "});",
+              "pm.collectionVariables.set('loanId', pm.response.json().loanId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 A's balance is 50,000.00",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/wallets/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('balance is exactly 50000.00', () => {",
+              "    pm.expect(pm.response.json().balance).to.eql(50000);",
+              "    pm.expect(pm.response.text()).to.include('\"balance\":50000.00');",
+              "});",
+              "pm.test('in LKR', () => pm.expect(pm.response.json().currency).to.eql('LKR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 A pays B 10,000.00",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{paymentKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"recipientCustomerId\": \"{{userIdB}}\", \"amount\": 10000.00, \"currency\": \"LKR\", \"note\": \"golden path\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 201', () => pm.response.to.have.status(201));",
+              "pm.test('amount is exactly 10000.00', () => {",
+              "    pm.expect(pm.response.json().amount).to.eql(10000);",
+              "    pm.expect(pm.response.text()).to.include('\"amount\":10000.00');",
+              "});",
+              "",
+              "pm.test('completed', () => {",
+              "    pm.expect(pm.response.json().status).to.eql('COMPLETED');",
+              "    pm.expect(pm.response.json().paymentId).to.be.a('string');",
+              "});",
+              "pm.collectionVariables.set('paymentId', pm.response.json().paymentId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Replay with the same key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{paymentKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"recipientCustomerId\": \"{{userIdB}}\", \"amount\": 10000.00, \"currency\": \"LKR\", \"note\": \"golden path\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 201', () => pm.response.to.have.status(201));",
+              "",
+              "pm.test('the same paymentId', () => pm.expect(pm.response.json().paymentId).to.eql(pm.collectionVariables.get('paymentId')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 The replay did not debit A again",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/wallets/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('balance is exactly 40000.00', () => {",
+              "    pm.expect(pm.response.json().balance).to.eql(40000);",
+              "    pm.expect(pm.response.text()).to.include('\"balance\":40000.00');",
+              "});",
+              "pm.test('in LKR', () => pm.expect(pm.response.json().currency).to.eql('LKR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Same key, different amount",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{paymentKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"recipientCustomerId\": \"{{userIdB}}\", \"amount\": 10000.01, \"currency\": \"LKR\", \"note\": \"golden path\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 422', () => pm.response.to.have.status(422));",
+              "pm.test('errorCode is IDEMPOTENCY_KEY_REUSED', () => pm.expect(pm.response.json().errorCode).to.eql('IDEMPOTENCY_KEY_REUSED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 A pays B 150,000.00",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{overdraftKey}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/payments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"recipientCustomerId\": \"{{userIdB}}\", \"amount\": 150000.00, \"currency\": \"LKR\", \"note\": \"golden path\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 422', () => pm.response.to.have.status(422));",
+              "pm.test('errorCode is INSUFFICIENT_FUNDS', () => pm.expect(pm.response.json().errorCode).to.eql('INSUFFICIENT_FUNDS'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 A's balance is 40,000.00",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/wallets/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('balance is exactly 40000.00', () => {",
+              "    pm.expect(pm.response.json().balance).to.eql(40000);",
+              "    pm.expect(pm.response.text()).to.include('\"balance\":40000.00');",
+              "});",
+              "pm.test('in LKR', () => pm.expect(pm.response.json().currency).to.eql('LKR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 B's balance is 10,000.00",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/wallets/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('balance is exactly 10000.00', () => {",
+              "    pm.expect(pm.response.json().balance).to.eql(10000);",
+              "    pm.expect(pm.response.text()).to.include('\"balance\":10000.00');",
+              "});",
+              "pm.test('in LKR', () => pm.expect(pm.response.json().currency).to.eql('LKR'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 B asks for A's loan",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/loans/{{loanId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 403', () => pm.response.to.have.status(403));",
+              "pm.test('errorCode is FORBIDDEN', () => pm.expect(pm.response.json().errorCode).to.eql('FORBIDDEN'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Notifications arrive",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/notifications/me"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "",
+              "    // Notifications are sent after the response, so ask again until they are all there, for up to 10 seconds",
+              "    const deadline = Date.now() + 10000;",
+              "    const wanted = {",
+              "        A: ['LOAN_APPROVED', 'LOAN_DISBURSED', 'PAYMENT_SENT'],",
+              "        B: ['PAYMENT_RECEIVED']",
+              "    };",
+              "    const url = pm.variables.replaceIn('{{baseUrl}}') + '/api/v1/notifications/me?size=100';",
+              "",
+              "    Object.entries(wanted).forEach(([who, types]) => {",
+              "        pm.test(`${who} is notified of ${types.join(', ')} within 10 s`, (done) => {",
+              "            const poll = () => pm.sendRequest({",
+              "                url: url,",
+              "                header: {Authorization: 'Bearer ' + pm.collectionVariables.get('token' + who)}",
+              "            }, (error, response) => {",
+              "                const seen = !error && response.code === 200 ? response.json().content.map((n) => n.type) : [];",
+              "                const missing = types.filter((type) => !seen.includes(type));",
+              "                if (missing.length === 0) {",
+              "                    done();",
+              "                } else if (Date.now() < deadline) {",
+              "                    setTimeout(poll, 500);",
+              "                } else {",
+              "                    done(new Error(`missing after 10 s: ${missing.join(', ')}`));",
+              "                }",
+              "            });",
+              "            poll();",
+              "        });",
+              "    });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Internal API is not routed",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": "{{baseUrl}}/internal/v1/customers/{{userIdA}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 404', () => pm.response.to.have.status(404));",
+              "pm.test('errorCode is NOT_FOUND', () => pm.expect(pm.response.json().errorCode).to.eql('NOT_FOUND'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 A's ledger history",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/wallets/me/transactions"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 200', () => pm.response.to.have.status(200));",
+              "",
+              "// What the gateway can show of the ledger. That every transaction balances is checked in the database,",
+              "// by scripts/check-ledger.sh, which scripts/golden-path.sh runs after this collection.",
+              "pm.test('one credit of 50,000.00 and one debit of 10,000.00', () => {",
+              "    const entries = pm.response.json().content.map((t) => `${t.type} ${t.direction} ${t.amount}`);",
+              "    pm.expect(entries).to.have.members(['DISBURSEMENT CREDIT 50000', 'TRANSFER DEBIT 10000']);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ]
+}
