@@ -27,6 +27,7 @@ import lk.apexbank.identity.security.IdentitySecurityConfig;
 import lk.apexbank.identity.security.JwtKeyProvider;
 import lk.apexbank.identity.security.ServiceClientRegistry;
 import lk.apexbank.identity.support.TestKeys;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -36,6 +37,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -179,4 +181,28 @@ class IdentityWebTest {
     private static MockHttpServletRequestBuilder serviceToken() {
         return post("/internal/v1/service-tokens");
     }
+
+    @Test
+    void apiDescriptionIsRefusedWithoutATokenWhileDocsAreOff() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
+    }
+
+    /** The JSON description is opened to the local profile only; there is no Swagger UI to open any more. */
+    @Nested
+    @TestPropertySource(properties = "springdoc.api-docs.enabled=true")
+    class ApiDocsEnabled {
+
+        @Test
+        void letsTheApiDescriptionThroughWithoutATokenWhenEnabled() throws Exception {
+            // No springdoc controller in a web slice, so a request that gets past security is a 404, not a 401.
+            mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
+        }
+
+        @Test
+        void stillRefusesTheRemovedSwaggerUiAndOtherPaths() throws Exception {
+            mvc.perform(get("/swagger-ui.html")).andExpect(status().isUnauthorized());
+            mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isUnauthorized());
+        }
+    }
 }
+
