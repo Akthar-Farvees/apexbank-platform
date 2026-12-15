@@ -26,10 +26,10 @@ Each service owns its database; data from other services is obtained only throug
 - JDK 21
 - Git
 - Docker, running, with Docker Compose v2 (for `up --wait`)
-- Node.js 16 or later (`scripts/golden-path.sh` runs Newman with `npx`, which downloads it on first use)
+- Node.js 16 or later with npm (`scripts/golden-path.sh` installs Newman from the lockfile `tests/e2e/package-lock.json` with `npm ci --ignore-scripts`, on first use)
 - `curl` and `openssl`
 - Ports 8080 and 5432 free on `127.0.0.1`
-- Internet access for the first build: Maven, the base images and Newman are downloaded
+- Internet access for the first build: Maven, the base images and Newman are downloaded. The image builds need BuildKit (the default in current Docker): Maven's repository is kept in a build cache shared by all six, so it is downloaded once.
 
 ## Run it locally
 
@@ -97,6 +97,8 @@ A servlet service that depends on `common` gets, through auto-configuration: Pro
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `secret-scan` job runs Gitleaks (image pinned by digest) over a pull request's commits, or over the full history on `main` and once a week, and uploads the findings to code scanning. The `build-test` job runs `./mvnw -B -C verify`, sends the code and coverage to SonarQube Cloud and fails if the [quality gate](docs/ci/sonarqube.md) fails or `SONAR_TOKEN` is missing (only pull requests from forks skip the analysis), writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
 
 The `dependency-check` job runs OWASP Dependency-Check over the runtime and compile dependencies of all modules, on the same events and weekly, and fails on any vulnerability with a CVSS score of 7 or higher. It uploads an HTML report as an artifact and the findings to code scanning. It needs the `NVD_API_KEY` secret and fails without it (only pull requests from forks skip it). Fix a finding by upgrading the dependency. Suppress only a proven false positive, in [`dependency-check-suppressions.xml`](dependency-check-suppressions.xml), with `<notes>` giving the reason and an `until` date.
+
+The `e2e` job (after `build-test`) builds the six images, starts the Compose stack with passwords and a JWT key pair generated fresh on the runner (it uses no repository secret), runs `./scripts/golden-path.sh` and always runs `down -v` at the end. The run's summary page shows Newman's requests and assertions, any failed assertion, and the ledger result. The Newman reports (JUnit XML and CLI text) are kept as the `e2e-newman` artifact for 14 days. After a failure only, the Compose logs are kept as `e2e-compose-logs` for 7 days; [`scripts/ci-check-no-secrets.sh`](scripts/ci-check-no-secrets.sh) first checks both for this run's secret values, JWTs and private keys, and a match stops the upload. Details, the timeout and the image build cache: [docs/ci/e2e.md](docs/ci/e2e.md).
 
 Limits of the secret scan:
 

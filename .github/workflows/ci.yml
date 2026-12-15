@@ -225,3 +225,102 @@ jobs:
         with:
           sarif_file: target/dependency-check-report.sarif
           category: dependency-check
+
+  # The golden path (AGENTS.md Section 10) against the real stack: six images built from this commit, started with
+  # Docker Compose next to Postgres, driven through the gateway by Newman, then the ledger check. It uses no
+  # repository secret: the passwords and the JWT key pair are generated fresh on the runner, so it also runs for
+  # pull requests from forks.
+  e2e:
+    name: e2e
+    needs: build-test
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    # Expected 10 to 15 minutes: six image builds (the Maven repository is downloaded once and shared through a
+    # BuildKit cache mount, but Maven Central can be slow) 4 to 8, stack start 1 to 2, Newman and the ledger
+    # check 1 to 2. Each step below also has its own, tighter limit, so a stalled download or a service that
+    # never becomes healthy fails there with a clear name. 30 leaves room for a slow Central and stops a hang.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fresh secrets on every run: nothing is stored in the repository or in GitHub secrets.
+      - name: Generate the JWT keys and the local environment
+        run: |
+          ./scripts/gen-jwt-keys.sh
+          ./scripts/init-local-env.sh
+          # Defence in depth: the runner replaces these values with *** in every later log line.
+          while IFS='=' read -r name value; do
+            if [[ $name =~ _(PASSWORD|SECRET)$ && -n $value ]]; then
+              echo "::add-mask::$value"
+            fi
+          done < deploy/local/.env
+
+      - name: Build the images and start the stack
+        timeout-minutes: 20
+        run: |
+          docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
+            up -d --build --wait --wait-timeout 300
+
+      - name: Run the golden path
+        id: golden-path
+        timeout-minutes: 8
+        run: ./scripts/golden-path.sh
+
+      - name: Summarise the golden path
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci-e2e-summary.py >> "$GITHUB_STEP_SUMMARY"
+
+      # Newman prints requests, status codes and assertion names, never tokens or bodies. The guard checks that
+      # before every upload and fails the job if it ever stops being true.
+      - name: Check the reports for secrets
+        id: reports-guard
+        if: ${{ !cancelled() && hashFiles('newman/**') != '' }}
+        run: ./scripts/ci-check-no-secrets.sh newman
+
+      - name: Upload the Newman reports
+        if: ${{ !cancelled() && steps.reports-guard.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-newman
+          path: newman/
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
+      # Only after a failure, and only if the guard finds none of this run's secrets in them.
+      - name: Collect the Compose logs
+        if: ${{ failure() }}
+        run: |
+          mkdir -p compose-logs
+          compose=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+          "${compose[@]}" ps -a > compose-logs/ps.txt 2>&1 || true
+          for service in $("${compose[@]}" config --services); do
+            "${compose[@]}" logs --no-color --timestamps "$service" > "compose-logs/$service.log" 2>&1 || true
+          done
+
+      - name: Check the Compose logs for secrets
+        id: logs-guard
+        if: ${{ failure() }}
+        run: ./scripts/ci-check-no-secrets.sh compose-logs
+
+      - name: Upload the Compose logs
+        if: ${{ failure() && steps.logs-guard.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-compose-logs
+          path: compose-logs/
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
+
+      # Always, also after a failure or a cancel, so that no container or volume outlives the job.
+      - name: Stop the stack and delete its volumes
+        if: ${{ always() }}
+        run: |
+          docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
+            down -v --remove-orphans
