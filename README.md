@@ -50,6 +50,10 @@ docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env u
 docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down   # add -v to delete the data
 ```
 
+## API reference
+
+The contracts in [`contracts/openapi/`](contracts/openapi/) are the API documentation. `./scripts/docs-preview.sh` renders them with the Redocly CLI (needs Docker) into the git-ignored `docs-preview/` folder, one page per service; open the pages in a browser with internet access, which they need to load the Redoc viewer. No Swagger UI is served. In the `local` profile each business service returns its own description as JSON at `/v3/api-docs`, reachable inside the Compose network only.
+
 ## Golden path
 
 [`tests/e2e/golden-path.postman_collection.json`](tests/e2e/golden-path.postman_collection.json) walks through AGENTS.md Section 10: two new customers register, pass KYC, one borrows and pays the other, and replays, refusals, access control and notifications are checked. Every run creates new customers, so it can be repeated on the same database.
@@ -92,6 +96,8 @@ A servlet service that depends on `common` gets, through auto-configuration: Pro
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `secret-scan` job runs Gitleaks (image pinned by digest) over a pull request's commits, or over the full history on `main` and once a week, and uploads the findings to code scanning. The `build-test` job runs `./mvnw -B -C verify`, sends the code and coverage to SonarQube Cloud and fails if the [quality gate](docs/ci/sonarqube.md) fails or `SONAR_TOKEN` is missing (only pull requests from forks skip the analysis), writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
 
+The `dependency-check` job runs OWASP Dependency-Check over the runtime and compile dependencies of all modules, on the same events and weekly, and fails on any vulnerability with a CVSS score of 7 or higher. It uploads an HTML report as an artifact and the findings to code scanning. It needs the `NVD_API_KEY` secret and fails without it (only pull requests from forks skip it). Fix a finding by upgrading the dependency. Suppress only a proven false positive, in [`dependency-check-suppressions.xml`](dependency-check-suppressions.xml), with `<notes>` giving the reason and an `until` date.
+
 Limits of the secret scan:
 
 - Gitleaks does not look at the changes made inside a merge commit. Only squash merges are allowed, so `main` gets no new merge commits. A merge commit inside a pull request branch is not scanned on the pull request: its changes are scanned only after the squash, on `main`.
@@ -108,4 +114,4 @@ No secrets are committed. Local secrets live only in the git-ignored `deploy/loc
 - [`AGENTS.md`](AGENTS.md) — rules for contributors and AI agents
 - [`docs/plan.md`](docs/plan.md) — phase-by-phase plan
 - [`docs/architecture.md`](docs/architecture.md), [`docs/adr/`](docs/adr/README.md) and [`contracts/openapi/`](contracts/openapi/)
-- [`docs/evidence/phase-1/`](docs/evidence/phase-1/README.md) — Phase 1 verification, including how to open Swagger UI
+- [`docs/evidence/phase-1/`](docs/evidence/phase-1/README.md) — Phase 1 verification, including how to render the API reference

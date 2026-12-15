@@ -24,6 +24,7 @@ import lk.apexbank.payment.domain.Payment;
 import lk.apexbank.payment.domain.PaymentService;
 import lk.apexbank.payment.domain.WalletService;
 import lk.apexbank.payment.security.PaymentSecurityConfig;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -34,6 +35,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -154,4 +156,28 @@ class PaymentWebTest {
     private static ResultActions problem(ResultActions actions, int statusCode, String errorCode) throws Exception {
         return actions.andExpect(status().is(statusCode)).andExpect(jsonPath("$.errorCode").value(errorCode));
     }
+
+    @Test
+    void apiDescriptionIsRefusedWithoutATokenWhileDocsAreOff() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
+    }
+
+    /** The JSON description is opened to the local profile only; there is no Swagger UI to open any more. */
+    @Nested
+    @TestPropertySource(properties = "springdoc.api-docs.enabled=true")
+    class ApiDocsEnabled {
+
+        @Test
+        void letsTheApiDescriptionThroughWithoutATokenWhenEnabled() throws Exception {
+            // No springdoc controller in a web slice, so a request that gets past security is a 404, not a 401.
+            mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
+        }
+
+        @Test
+        void stillRefusesTheRemovedSwaggerUiAndOtherPaths() throws Exception {
+            mvc.perform(get("/swagger-ui.html")).andExpect(status().isUnauthorized());
+            mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isUnauthorized());
+        }
+    }
 }
+

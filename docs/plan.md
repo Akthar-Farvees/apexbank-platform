@@ -148,7 +148,7 @@ The payment path (gateway, identity, payment) is the hot path during salary days
 - [ ] `git grep` for passwords and keys returns nothing; `.env` is ignored
 - [ ] Unit and integration tests pass with `mvn verify`
 
-**Evidence to capture:** service decomposition diagram, OpenAPI pages (springdoc Swagger UI), Newman run output, ledger table screenshot showing balanced debits and credits.
+**Evidence to capture:** service decomposition diagram, OpenAPI pages (the services' `/v3/api-docs` JSON, and the contracts rendered by `scripts/docs-preview.sh` with the Redocly CLI), Newman run output, ledger table screenshot showing balanced debits and credits.
 
 **Rubric criteria advanced:** 1 (decomposition into Spring Boot REST APIs), 3 (no hardcoded secrets, JWT).
 

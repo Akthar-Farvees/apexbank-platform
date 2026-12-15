@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OWASP Dependency-Check suppressions. Only for proven false positives: fix real findings by upgrading.
+  CI requires, on every <suppress>, an until="yyyy-mm-ddZ" expiry date and <notes> with the justification:
+
+  <suppress until="2027-03-31Z">
+      <notes>Why this is a false positive, and how that was checked.</notes>
+      <packageUrl regex="true">^pkg:maven/group/artifact@.*$</packageUrl>
+      <cve>CVE-0000-00000</cve>
+  </suppress>
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.4.xsd">
+</suppressions>

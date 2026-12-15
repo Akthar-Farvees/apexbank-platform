@@ -20,6 +20,7 @@ import lk.apexbank.notification.domain.Notification;
 import lk.apexbank.notification.domain.NotificationService;
 import lk.apexbank.notification.domain.NotificationType;
 import lk.apexbank.notification.security.NotificationSecurityConfig;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -30,6 +31,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -162,4 +164,28 @@ class NotificationWebTest {
                 .andExpect(jsonPath("$.errorCode").value(errorCode))
                 .andExpect(jsonPath("$.correlationId").isNotEmpty());
     }
+
+    @Test
+    void apiDescriptionIsRefusedWithoutATokenWhileDocsAreOff() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
+    }
+
+    /** The JSON description is opened to the local profile only; there is no Swagger UI to open any more. */
+    @Nested
+    @TestPropertySource(properties = "springdoc.api-docs.enabled=true")
+    class ApiDocsEnabled {
+
+        @Test
+        void letsTheApiDescriptionThroughWithoutATokenWhenEnabled() throws Exception {
+            // No springdoc controller in a web slice, so a request that gets past security is a 404, not a 401.
+            mvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
+        }
+
+        @Test
+        void stillRefusesTheRemovedSwaggerUiAndOtherPaths() throws Exception {
+            mvc.perform(get("/swagger-ui.html")).andExpect(status().isUnauthorized());
+            mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isUnauthorized());
+        }
+    }
 }
+

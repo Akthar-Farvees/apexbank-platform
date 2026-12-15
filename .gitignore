@@ -34,5 +34,8 @@ deploy/local/secrets/
 # Newman / test reports
 newman/
 
+# Rendered API reference (scripts/docs-preview.sh)
+docs-preview/
+
 # Claude Code local settings
 .claude/settings.local.json
