@@ -12,12 +12,28 @@ COPY services/customer-service/pom.xml services/customer-service/
 COPY services/loan-service/pom.xml services/loan-service/
 COPY services/payment-service/pom.xml services/payment-service/
 COPY services/notification-service/pom.xml services/notification-service/
+# Slow or unreliable Maven Central: the resolver retries a failed download 5 times and gives up on a silent
+# connection after 60 s (the default is 30 minutes). The resolver may not retry a timeout, so each Maven
+# call below is also repeated up to 3 times; the artifacts it has already fetched stay in the cache mount.
+# The cache mount is shared by all six service builds, so the dependencies are downloaded once (sharing=locked
+# lets one build write to it at a time). It is not part of the image.
+ENV MAVEN_ARGS="-Daether.connector.http.retryHandler.count=5 -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000"
 # Packaging the empty modules fetches the plugins and dependencies.
-RUN mvn -B -q -pl services/payment-service -am package -Dmaven.test.skip=true -Dspring-boot.repackage.skip=true
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    for attempt in 1 2 3; do \
+      mvn -B -q -pl services/payment-service -am package -Dmaven.test.skip=true -Dspring-boot.repackage.skip=true && break; \
+      [ "$attempt" -lt 3 ] || exit 1; \
+      echo "Maven failed (attempt $attempt of 3), trying again" >&2; sleep $((attempt * 15)); \
+    done
 
 COPY common/src common/src
 COPY services/payment-service/src services/payment-service/src
-RUN mvn -B -q -pl services/payment-service -am clean package -DskipTests \
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    for attempt in 1 2 3; do \
+      mvn -B -q -pl services/payment-service -am clean package -DskipTests && break; \
+      [ "$attempt" -lt 3 ] || exit 1; \
+      echo "Maven failed (attempt $attempt of 3), trying again" >&2; sleep $((attempt * 15)); \
+    done \
  && cp services/payment-service/target/payment-service-*.jar app.jar \
  && java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 

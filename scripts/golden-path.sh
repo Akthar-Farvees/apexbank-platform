@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Usage: scripts/golden-path.sh
 # Runs the golden path (AGENTS.md Section 10) against http://localhost:8080 with Newman, then checks that the
-# ledger balances. Needs Docker, Node.js and deploy/local/.env (scripts/init-local-env.sh).
+# ledger balances. Needs Docker, Node.js (npm) and deploy/local/.env (scripts/init-local-env.sh).
 # Starts the Compose stack if it is not up and healthy, and leaves it running. A stack that is already up is
 # used as it is: after a code change, rebuild it first with `docker compose ... up -d --build`.
-# Reports: newman/golden-path.txt (what was printed) and newman/golden-path.xml (JUnit).
+# Reports: newman/golden-path.txt (what was printed), newman/golden-path.xml (JUnit) and newman/ledger.txt
+# (the ledger check).
 # Exit status: 0 only if every assertion passed and the ledger balances.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-NEWMAN=newman@6.2.3
+E2E_DIR=tests/e2e
+NEWMAN="$E2E_DIR/node_modules/.bin/newman"
 BASE=http://localhost:8080
 HEALTH_TIMEOUT=120
 REPORT=newman/golden-path.txt
 compose=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
 
-command -v npx > /dev/null || { echo "npx not found: install Node.js" >&2; exit 2; }
+command -v npm > /dev/null || { echo "npm not found: install Node.js" >&2; exit 2; }
 [[ -f deploy/local/.env ]] || { echo "deploy/local/.env not found: run scripts/init-local-env.sh" >&2; exit 2; }
 
 wanted="$("${compose[@]}" config --services | sort)"
@@ -32,11 +34,18 @@ until [[ "$(curl -sS --max-time 5 "$BASE/actuator/health" 2> /dev/null || true)"
   sleep 2
 done
 
+# Newman and its whole dependency tree come from tests/e2e/package-lock.json (versions and integrity hashes), with
+# no install scripts. Reinstalled only when the lockfile is newer than the installed tree.
+if [[ ! -x "$NEWMAN" || "$E2E_DIR/package-lock.json" -nt "$E2E_DIR/node_modules/.package-lock.json" ]]; then
+  echo "## installing Newman from $E2E_DIR/package-lock.json"
+  (cd "$E2E_DIR" && npm ci --ignore-scripts --no-audit --no-fund)
+fi
+
 mkdir -p newman
-rm -f "$REPORT" newman/golden-path.xml
+rm -f "$REPORT" newman/golden-path.xml newman/ledger.txt
 
 run_newman() {
-  npx --yes "$NEWMAN" run tests/e2e/golden-path.postman_collection.json \
+  "$NEWMAN" run tests/e2e/golden-path.postman_collection.json \
     -e tests/e2e/local.postman_environment.json \
     --color off --reporters cli,junit --reporter-junit-export newman/golden-path.xml 2>&1 | tee "$REPORT"
 }
@@ -55,7 +64,7 @@ fi
 
 echo "## ledger"
 ledger=0
-./scripts/check-ledger.sh || ledger=$?
+./scripts/check-ledger.sh 2>&1 | tee newman/ledger.txt || ledger=$?
 
 if (( status != 0 || ledger != 0 )); then
   echo "GOLDEN PATH FAILED (newman $status, ledger $ledger). See $REPORT" >&2

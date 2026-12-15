@@ -31,8 +31,10 @@ deploy/local/secrets/
 *.p12
 *.jks
 
-# Newman / test reports
+# Newman / test reports, and Compose logs collected by CI after a failed e2e run
 newman/
+compose-logs/
+tests/e2e/node_modules/
 
 # Rendered API reference (scripts/docs-preview.sh)
 docs-preview/
