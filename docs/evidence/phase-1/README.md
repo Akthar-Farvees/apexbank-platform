@@ -42,11 +42,11 @@ Save them in this folder. Hide tokens, keys, email addresses and account IDs fir
 | # | Screenshot | How | Done |
 |---|---|---|---|
 | 1 | Decomposition diagram | [`docs/architecture.md`](../../architecture.md) section 2, rendered on GitHub | ☐ |
-| 2 | Swagger UI: identity-service | http://localhost:18081/swagger-ui.html | ☐ |
-| 3 | Swagger UI: customer-service | http://localhost:18082/swagger-ui.html | ☐ |
-| 4 | Swagger UI: loan-service | http://localhost:18083/swagger-ui.html | ☐ |
-| 5 | Swagger UI: payment-service | http://localhost:18084/swagger-ui.html | ☐ |
-| 6 | Swagger UI: notification-service | http://localhost:18085/swagger-ui.html | ☐ |
+| 2 | API reference: identity | `./scripts/docs-preview.sh`, then open `docs-preview/identity.html` in a browser | ☐ |
+| 3 | API reference: customer | `./scripts/docs-preview.sh`, then open `docs-preview/customer.html` in a browser | ☐ |
+| 4 | API reference: loan | `./scripts/docs-preview.sh`, then open `docs-preview/loan.html` in a browser | ☐ |
+| 5 | API reference: payment | `./scripts/docs-preview.sh`, then open `docs-preview/payment.html` in a browser | ☐ |
+| 6 | API reference: notification | `./scripts/docs-preview.sh`, then open `docs-preview/notification.html` in a browser | ☐ |
 | 7 | All containers healthy | `docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env ps` | ☐ |
 | 8 | Golden path summary table | `./scripts/golden-path.sh` | ☐ |
 | 9 | Ledger with balanced debits and credits | the query below, then `./scripts/check-ledger.sh` | ☐ |
@@ -54,17 +54,9 @@ Save them in this folder. Hide tokens, keys, email addresses and account IDs fir
 | 11 | Recovery when payment-service is down | `./scripts/demo/loan-demo.sh`, from "D applies while payment-service is down" | ☐ |
 | 12 | A `401` without a token, at the gateway and inside the network | first command of each group in [auth-rejections.txt](auth-rejections.txt) | ☐ |
 
-The gateway has no API of its own, so it has no Swagger UI.
+The gateway has no API of its own, so it has no contract.
 
-**Swagger UI ports.** The business services publish no ports. For the screenshots only, add the override, then run the normal command again to remove the ports:
-
-```bash
-docker compose -f deploy/local/docker-compose.yml -f docs/evidence/phase-1/swagger-ports.override.yml --env-file deploy/local/.env up -d --wait
-# take the screenshots, then:
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
-```
-
-Without ports, `docker run --rm --network apexbank_default curlimages/curl:8.24.0 http://loan-service:8083/v3/api-docs` returns the same description. [openapi-endpoints.txt](openapi-endpoints.txt) lists the paths, which match `contracts/openapi/` exactly.
+**API reference.** `./scripts/docs-preview.sh` renders the contracts in `contracts/openapi/` with the Redocly CLI; no service has to be running. The pages load the Redoc viewer from a CDN, so open them with internet access. The running services describe themselves as JSON in the `local` profile, for example `docker run --rm --network apexbank_default curlimages/curl:8.24.0 http://loan-service:8083/v3/api-docs`. [openapi-endpoints.txt](openapi-endpoints.txt) lists those paths, which match `contracts/openapi/` exactly.
 
 **Ledger query:**
 

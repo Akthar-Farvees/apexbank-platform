@@ -83,7 +83,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Persistence | Spring Data JPA, PostgreSQL 16, Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`) |
 | Resilience | Resilience4j via `spring-cloud-starter-circuitbreaker-resilience4j` (retry, circuit breaker, timeouts) |
 | HTTP client | Spring `RestClient` (services); `WebClient` only inside the gateway |
-| API docs | springdoc-openapi (`springdoc-openapi-starter-webmvc-ui`; the gateway has no springdoc, as it has no API of its own) |
+| API docs | springdoc-openapi (`springdoc-openapi-starter-webmvc-api`: the `/v3/api-docs` JSON only, no Swagger UI; the gateway has no springdoc, as it has no API of its own). Human-readable pages: `scripts/docs-preview.sh` (Redocly CLI, image pinned by digest) |
 | Rate limiting | In-memory token bucket in the gateway (Bucket4j allowed) |
 | Testing | JUnit 6 (Jupiter API), AssertJ, Mockito, Spring Boot Test, Testcontainers 2.x (PostgreSQL) with `@ServiceConnection`, WireMock for downstream HTTP, JaCoCo |
 | E2E | Postman collection run with Newman |
@@ -102,6 +102,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Bucket4j (`bucket4j_jdk17-core`) | 8.23.0 | parent POM property |
 | WireMock (`wiremock-standalone`) | 3.13.2 | parent POM property |
 | JaCoCo | 0.8.16 | parent POM property |
+| Kotlin (`kotlin-stdlib`, via resilience4j) | 2.4.21, overriding Boot's 2.3.21 (CVE-2026-53914) | parent POM property, `kotlin-bom` import |
 | sonar-maven-plugin (CI only) | 5.9.0.7382 | parent POM property |
 | dependency-check-maven (CI only) | 13.1.0 | parent POM property |
 | Maven (wrapper) | 3.9.16 (wrapper 3.3.4) | `.mvn/wrapper` |
@@ -160,6 +161,7 @@ apexbank-platform/
 ├── scripts/
 │   ├── gen-jwt-keys.sh            # creates deploy/local/secrets/jwt-private.pem and jwt-public.pem
 │   ├── golden-path.sh             # runs Newman against the local gateway
+│   ├── docs-preview.sh            # renders contracts/openapi/ into docs-preview/ (git-ignored)
 │   └── check-ledger.sh            # SQL check that every ledger transaction balances
 ├── docs/
 │   ├── plan.md                    # phase-wise implementation plan (exported from the planning doc)

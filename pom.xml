@@ -33,6 +33,9 @@
         <!-- Managed only; Spring Cloud AWS is not used before Phase 3 -->
         <spring-cloud-aws.version>4.2.2</spring-cloud-aws.version>
         <testcontainers.version>2.0.5</testcontainers.version>
+        <!-- Overrides Spring Boot's 2.3.21 through the kotlin-bom import below: kotlin-stdlib 2.3.21 matches
+             CVE-2026-53914, fixed in Kotlin 2.4.20. loan-service gets the library through resilience4j. -->
+        <kotlin.version>2.4.21</kotlin.version>
 
         <!-- Libraries not covered by the BOMs above -->
         <springdoc-openapi.version>3.2.0</springdoc-openapi.version>
@@ -66,6 +69,14 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- Before the Spring Boot BOM: the first managed version wins -->
+            <dependency>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-bom</artifactId>
+                <version>${kotlin.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
@@ -95,14 +106,10 @@
                 <scope>import</scope>
             </dependency>
 
+            <!-- The JSON description only: no Swagger UI. scripts/docs-preview.sh renders the contracts. -->
             <dependency>
                 <groupId>org.springdoc</groupId>
-                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-                <version>${springdoc-openapi.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.springdoc</groupId>
-                <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
+                <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
                 <version>${springdoc-openapi.version}</version>
             </dependency>
             <dependency>

@@ -50,6 +50,10 @@ docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env u
 docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down   # add -v to delete the data
 ```
 
+## API reference
+
+The contracts in [`contracts/openapi/`](contracts/openapi/) are the API documentation. `./scripts/docs-preview.sh` renders them with the Redocly CLI (needs Docker) into the git-ignored `docs-preview/` folder, one page per service; open the pages in a browser with internet access, which they need to load the Redoc viewer. No Swagger UI is served. In the `local` profile each business service returns its own description as JSON at `/v3/api-docs`, reachable inside the Compose network only.
+
 ## Golden path
 
 [`tests/e2e/golden-path.postman_collection.json`](tests/e2e/golden-path.postman_collection.json) walks through AGENTS.md Section 10: two new customers register, pass KYC, one borrows and pays the other, and replays, refusals, access control and notifications are checked. Every run creates new customers, so it can be repeated on the same database.
@@ -110,4 +114,4 @@ No secrets are committed. Local secrets live only in the git-ignored `deploy/loc
 - [`AGENTS.md`](AGENTS.md) — rules for contributors and AI agents
 - [`docs/plan.md`](docs/plan.md) — phase-by-phase plan
 - [`docs/architecture.md`](docs/architecture.md), [`docs/adr/`](docs/adr/README.md) and [`contracts/openapi/`](contracts/openapi/)
-- [`docs/evidence/phase-1/`](docs/evidence/phase-1/README.md) — Phase 1 verification, including how to open Swagger UI
+- [`docs/evidence/phase-1/`](docs/evidence/phase-1/README.md) — Phase 1 verification, including how to render the API reference

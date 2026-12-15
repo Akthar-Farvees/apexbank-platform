@@ -94,7 +94,7 @@ public class CommonSecurityAutoConfiguration {
                     .authorizeHttpRequests(requests -> {
                         requests.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
                         if (apiDocsEnabled) {
-                            requests.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                            requests.requestMatchers("/v3/api-docs/**").permitAll();
                         }
                         requests.anyRequest().authenticated();
                     })
