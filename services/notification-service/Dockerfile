@@ -12,18 +12,20 @@ COPY services/customer-service/pom.xml services/customer-service/
 COPY services/loan-service/pom.xml services/loan-service/
 COPY services/payment-service/pom.xml services/payment-service/
 COPY services/notification-service/pom.xml services/notification-service/
-# Slow or unreliable Maven Central: the resolver retries a failed download 5 times and gives up on a silent
-# connection after 60 s (the default is 30 minutes). The resolver may not retry a timeout, so each Maven
-# call below is also repeated up to 3 times; the artifacts it has already fetched stay in the cache mount.
+# Slow, unreliable or rate-limiting Maven Central (HTTP 429 and 503): the resolver settings are in
+# .mvn/maven.config, which every Maven call in the repository reads (local, CI and here). It retries 429 and 503
+# with a growing delay (or the server's Retry-After, at most 60 s) and gives up on a silent connection after 60 s.
+# The resolver may not retry a timeout, so each Maven call below is also repeated up to 3 times, after a pause;
+# the artifacts it has already fetched stay in the cache mount.
 # The cache mount is shared by all six service builds, so the dependencies are downloaded once (sharing=locked
 # lets one build write to it at a time). It is not part of the image.
-ENV MAVEN_ARGS="-Daether.connector.http.retryHandler.count=5 -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=60000"
+COPY .mvn/maven.config .mvn/
 # Packaging the empty modules fetches the plugins and dependencies.
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     for attempt in 1 2 3; do \
       mvn -B -q -pl services/notification-service -am package -Dmaven.test.skip=true -Dspring-boot.repackage.skip=true && break; \
       [ "$attempt" -lt 3 ] || exit 1; \
-      echo "Maven failed (attempt $attempt of 3), trying again" >&2; sleep $((attempt * 15)); \
+      echo "Maven failed (attempt $attempt of 3), trying again" >&2; sleep $((attempt * 60)); \
     done
 
 COPY common/src common/src
@@ -32,7 +34,7 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     for attempt in 1 2 3; do \
       mvn -B -q -pl services/notification-service -am clean package -DskipTests && break; \
       [ "$attempt" -lt 3 ] || exit 1; \
-      echo "Maven failed (attempt $attempt of 3), trying again" >&2; sleep $((attempt * 15)); \
+      echo "Maven failed (attempt $attempt of 3), trying again" >&2; sleep $((attempt * 60)); \
     done \
  && cp services/notification-service/target/notification-service-*.jar app.jar \
  && java -Djarmode=tools -jar app.jar extract --layers --destination extracted

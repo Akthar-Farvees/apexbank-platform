@@ -59,6 +59,38 @@ The six images ran `eclipse-temurin:21.0.13.1_2-jre-noble`, the newest `21` JRE-
 the runtime stage pins the tag with its digest and runs `apt-get install --only-upgrade libc6 libc-bin locales`
 (lists deleted afterwards). Remove that line once a newer Temurin tag ships `8.13` or later.
 
+## Maven Central rate limiting (HTTP 429)
+
+Run 49761821494 failed three jobs with `429 Too Many Requests` from Maven Central: `dependency-check` (the plugin
+POM, after 31 s) and the `loan-service` and `customer-service` image builds (five import BOMs, in the Dockerfile's
+POM-only step). The image jobs ended after about 20 minutes, not at the 30-minute job limit: the Dockerfile's loop
+ran Maven three times, each attempt about 6.3 minutes. About nine jobs were downloading at once from GitHub's shared
+runner addresses.
+
+- **Resolver settings, in one place:** `.mvn/maven.config`, read by every Maven call (local, CI jobs and, through
+  `COPY .mvn/maven.config`, the Docker builds). Maven 3.9.16 bundles Maven Resolver 1.9.27; the keys below were read
+  from that version's own classes (`ConfigurationProperties`), not from the documentation, because the current
+  documentation page lists the Resolver 2.x names `aether.transport.http.*`, which Maven 3.9 ignores.
+
+  | Key (Resolver 1.9.27) | Default | Set |
+  |---|---|---|
+  | `aether.connector.http.retryHandler.serviceUnavailable` (HTTP codes treated as "try again later") | `429,503` | `429,503` |
+  | `aether.connector.http.retryHandler.count` | 3 | 6 |
+  | `aether.connector.http.retryHandler.interval` (ms, delay = retry number x interval) | 5000 | 10000 |
+  | `aether.connector.http.retryHandler.intervalMax` (ms, caps the delay and any `Retry-After`) | 300000 | 60000 |
+  | `aether.connector.connectTimeout` / `aether.connector.requestTimeout` (ms) | 10000 / 1800000 | 20000 / 60000 |
+
+  Reference: <https://maven.apache.org/resolver/configuration.html> (names differ in 2.x, see above). Checked with a
+  local server that always answers 429: 4 requests for one file without the file, 7 with it.
+- `-C` (strict checksums) stays on every CI Maven command. Maven Central is still the only repository.
+- **Cache:** `dependency-check` has its own Maven repository cache, `m2-dependency-check-<os>-<hash of all POMs>`,
+  saved only after a successful scan, so a half-filled cache is never kept. (It cannot share `build-test`'s cache:
+  the two run at the same time and need different plugins.)
+- **Load:** the `images` matrix runs at most two builds at once (`max-parallel: 2`), the job limit is 20 minutes and
+  the build step 15.
+- Not done: the Docker builds still download their dependencies on every runner (the Buildx layer cache does not hold
+  the Maven cache mount), and `e2e` still builds six images at once. A decision on how to avoid that is pending.
+
 ## Known limits
 
 - The Buildx layer cache does not hold the Maven cache mount, so a layer whose inputs changed downloads its

@@ -157,14 +157,23 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+100000002.0.LTS'
           verify-signature: true
-          cache: maven
-          # build-test saves this cache; this job downloads fewer files and must not save it first
-          cache-read-only: true
 
       - name: Download the Maven distribution
         env:
           MVNW_VERBOSE: 'true'
         run: ./scripts/ci-mvnw-download.sh
+
+      # Its own Maven repository cache: this job needs plugins that build-test never downloads (Dependency-Check),
+      # and it runs at the same time as build-test, so it cannot rely on that job's cache. Without a cache, every
+      # run downloads everything from Maven Central, which answers 429 (Too Many Requests) when many runners
+      # share its addresses. Saved only after a complete run (see below), so a half-filled cache is never kept.
+      - name: Restore the Maven repository
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: m2-dependency-check-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: m2-dependency-check-${{ runner.os }}-
 
       - name: Check the suppression file
         run: python3 scripts/ci-check-suppressions.py
@@ -213,8 +222,18 @@ jobs:
 
       # compile lets the modules resolve each other. Fails at CVSS 7 or higher (parent POM).
       - name: Scan the dependencies
+        id: scan
         if: ${{ steps.update.outputs.ready == 'true' }}
         run: ./mvnw -B -C compile org.owasp:dependency-check-maven:aggregate -DautoUpdate=false
+
+      # Only when the scan succeeded: then every plugin and dependency was downloaded. A scan that fails on a
+      # finding does not save, and the next run downloads again. An exact hit is never saved over.
+      - name: Save the Maven repository
+        if: ${{ steps.scan.outcome == 'success' && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2.outputs.cache-primary-key }}
 
       - name: Upload the HTML report
         if: ${{ !cancelled() && hashFiles('target/dependency-check-report.html') != '' }}
@@ -413,14 +432,19 @@ jobs:
     needs: [changes, trivy-db]
     if: ${{ needs.changes.outputs.any == 'true' }}
     runs-on: ubuntu-24.04
-    # Maven Central can be slow, and the Buildx layer cache does not hold the Maven cache mount.
-    timeout-minutes: 30
+    # A healthy build takes 2 to 3 minutes. The Maven resolver and the Dockerfile retry a rate-limited Maven
+    # Central (HTTP 429) for a while; the build step below stops at 15 minutes, so a stuck download fails with
+    # its own name instead of using the whole job.
+    timeout-minutes: 20
     permissions:
       contents: read
       # Only this job uploads SARIF to the Security tab
       security-events: write
     strategy:
       fail-fast: false
+      # At most two image builds at once: six builds downloading together, next to the other Maven jobs, is
+      # what made Maven Central answer 429 (run 49761821494).
+      max-parallel: 2
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.services) }}
     steps:
@@ -462,6 +486,7 @@ jobs:
 
       # No push, no attestations (a loaded image must be a single manifest), never the latest tag.
       - name: Build the image
+        timeout-minutes: 15
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
