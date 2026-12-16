@@ -46,8 +46,9 @@ for service in "${services[@]}"; do
   tag="ghcr.io/$owner/apexbank-$service:$REVISION"
   echo "::group::$service"
 
-  [[ -f $image_dir/image.tar && -f $image_dir/config-digest.txt && -f $sbom ]] \
-    || { echo "::error::Missing scanned image or SBOM for $service" >&2; exit 1; }
+  for file in "$image_dir/image.tar" "$image_dir/config-digest.txt" "$sbom"; do
+    [[ -f $file ]] || { echo "::error::$service: $file is missing (found: $(find "$ARTIFACTS" -maxdepth 2 -type f | tr '\n' ' '))" >&2; exit 1; }
+  done
 
   # 1. The tarball is still what the images job recorded, so it is what Trivy scanned.
   scanned=$(<"$image_dir/config-digest.txt")
@@ -63,25 +64,51 @@ for service in "${services[@]}"; do
   [[ $revision_label == "$REVISION" ]] \
     || { echo "::error::$service: revision label is '$revision_label', not $REVISION" >&2; exit 1; }
 
-  # 3. Push, and take the manifest digest from the registry's answer.
+  # 3. A tag of this commit that already exists was published by an earlier run of the same commit (the runs are
+  #    serialised by the workflow). Another build of the same commit has another config digest, and a commit tag is
+  #    never moved: so the existing image is only checked, and kept, when it is signed. If it is the scanned image,
+  #    the normal path below goes on and signs it again.
+  if existing=$(docker buildx imagetools inspect --raw "$tag" 2> /dev/null); then
+    existing_config=$(jq -r '.config.digest // empty' <<< "$existing")
+    if [[ $existing_config != "$scanned" ]]; then
+      existing_ref="${tag%:*}@$(docker buildx imagetools inspect --format '{{ .Manifest.Digest }}' "$tag")"
+      echo "$tag already exists ($existing_ref) with another build: checking it, not replacing it."
+      existing_args=(--certificate-identity "$identity" --certificate-oidc-issuer "$issuer")
+      if ! { cosign verify "${existing_args[@]}" "$existing_ref" > /dev/null \
+        && cosign verify-attestation --type cyclonedx "${existing_args[@]}" "$existing_ref" > /dev/null; }; then
+        echo "::error::$tag exists but is not signed by $identity. Delete that package version and run again." >&2
+        exit 1
+      fi
+      {
+        echo "#### \`$service\`"
+        echo
+        echo "- Already published by an earlier run of this commit, signature and SBOM attestation verified: \`$existing_ref\`"
+        echo
+      } >> "$summary"
+      echo "::endgroup::"
+      continue
+    fi
+  fi
+
+  # 4. Push, and take the manifest digest from the registry's answer.
   docker push "$tag"
   digest=$(docker image inspect --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' "$tag" \
     | sed -n "s#^${tag%:*}@\(sha256:[0-9a-f]\{64\}\)\$#\1#p" | head -n 1)
   [[ -n $digest ]] || { echo "::error::$service: no digest for $tag after the push" >&2; exit 1; }
   ref="${tag%:*}@$digest"
 
-  # 4. Proof: the registry's copy has the same config digest as the scanned image.
+  # 5. Proof: the registry's copy has the same config digest as the scanned image.
   pushed=$(docker buildx imagetools inspect --raw "$ref" | jq -r '.config.digest // empty')
   echo "Pushed config digest:  $pushed"
   [[ $pushed == "$scanned" ]] \
     || { echo "::error::$service: pushed image ($pushed) differs from the scanned one ($scanned)" >&2; exit 1; }
   echo "OK: $ref is the scanned image."
 
-  # 5. Sign by digest (keyless) and attach the SBOM as a signed attestation. Never by tag.
+  # 6. Sign by digest (keyless) and attach the SBOM as a signed attestation. Never by tag.
   cosign sign --yes "$ref"
   cosign attest --yes --type cyclonedx --predicate "$sbom" "$ref"
 
-  # 6. Check what was just made with the command that docs/ci/publish.md gives everybody else.
+  # 7. Check what was just made with the command that docs/ci/publish.md gives everybody else.
   verify_args=(--certificate-identity "$identity" --certificate-oidc-issuer "$issuer")
   cosign verify "${verify_args[@]}" "$ref" > /dev/null
   cosign verify-attestation --type cyclonedx "${verify_args[@]}" "$ref" > /dev/null
