@@ -9,6 +9,13 @@ on:
   # Weekly full-history secret scan (Mondays).
   schedule:
     - cron: '23 2 * * 1'
+  # Run by hand on main for the one-time first publish of every service (Task 2.7, docs/ci/publish.md).
+  workflow_dispatch:
+    inputs:
+      publish_all:
+        description: 'Publish all services (one-time first publish). Only on main; the run builds, scans and publishes every image.'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -448,7 +455,7 @@ jobs:
           key: ${{ steps.name.outputs.key }}
 
   # One image per changed service: build, SBOM, vulnerability scan, SARIF. The images are built here and only
-  # loaded into the local Docker daemon; publishing is Task 2.7. Needs no secret, so it also runs for forks.
+  # loaded into the local Docker daemon and saved as an artifact; the publish job pushes that exact image. Needs no secret, so it also runs for forks.
   images:
     name: image (${{ matrix.service }})
     needs: [changes, trivy-db, build-test]
@@ -501,6 +508,7 @@ jobs:
         run: |
           # Registry names must be lower case, GitHub account names need not be
           echo "name=ghcr.io/${OWNER,,}/apexbank-${SERVICE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the Trivy databases
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -523,6 +531,12 @@ jobs:
           context: .
           file: services/${{ matrix.service }}/Dockerfile
           tags: ${{ steps.image.outputs.name }}
+          # The labels are part of the image config, so they are in what Trivy scans and what is published. The
+          # source label also links the GHCR package to this repository, which lets GITHUB_TOKEN push to it.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.image.outputs.created }}
           load: true
           push: false
           provenance: false
@@ -539,6 +553,10 @@ jobs:
         run: |
           mkdir -p "$TRIVY_OUT_DIR"
           docker save --output "$TRIVY_OUT_DIR/image.tar" "$IMAGE"
+          # The config digest of exactly this tarball, which Trivy scans next. The publish job pushes this file and
+          # compares the digest that the registry holds with this one.
+          python3 -I scripts/ci-image-digest.py "$TRIVY_OUT_DIR/image.tar" > "$TRIVY_OUT_DIR/config-digest.txt"
+          echo "Config digest of the scanned image: $(<"$TRIVY_OUT_DIR/config-digest.txt")"
 
       - name: Create the SBOM (CycloneDX)
         run: |
@@ -580,6 +598,22 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # The scanned image itself, for the publish job: only after a passed scan, and only where a publish can
+      # follow (a push to main, or a manual run on main). The artifact is short-lived: it is a full image.
+      - name: Keep the scanned image for publishing
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.service }}
+          path: |
+            ${{ runner.temp }}/trivy-out/image.tar
+            ${{ runner.temp }}/trivy-out/config-digest.txt
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # The image layers are already compressed
+          compression-level: 0
+
   # Misconfigurations in the Dockerfiles and the Compose file. Always runs (it is quick and needs no build). The
   # checks are the ones built into the pinned Trivy version, so the result does not change with the day.
   config-scan:
@@ -604,3 +638,62 @@ jobs:
 
       - name: Scan the Dockerfiles and the Compose file
         run: ./scripts/ci-config-scan.sh
+
+  # Pushes the images that the images job scanned to GHCR, signs them and attaches their SBOMs (docs/ci/publish.md).
+  # Only on main, and only when every gate passed. When no service changed, the images job is skipped and there is
+  # nothing to publish, so this job is skipped too. A failed or cancelled gate also skips it. The only job with
+  # packages: write and id-token: write.
+  publish:
+    name: publish
+    needs: [changes, build-test, secret-scan, dependency-check, e2e, config-scan, images]
+    if: >-
+      ${{ !cancelled()
+      && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_all))
+      && needs.build-test.result == 'success'
+      && needs.secret-scan.result == 'success'
+      && needs.dependency-check.result == 'success'
+      && needs.e2e.result == 'success'
+      && needs.config-scan.result == 'success'
+      && needs.images.result == 'success' }}
+    runs-on: ubuntu-24.04
+    # Per image: load and push 1 to 2 minutes, sign and attest under 1
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Push to ghcr.io/<owner>/apexbank-<service>
+      packages: write
+      # The OIDC token that cosign exchanges for a short-lived signing certificate (keyless)
+      id-token: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # image-<service> (the scanned image) and sbom-<service> of the services that were built in this run
+      - name: Download the scanned images and SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '{image,sbom}-*'
+          path: ${{ runner.temp }}/publish
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The cosign version is the one that the installer pins and checks against a hash in its own source.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Push, sign and attest
+        env:
+          SERVICES: ${{ needs.changes.outputs.services }}
+          ARTIFACTS: ${{ runner.temp }}/publish
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: ./scripts/ci-publish.sh
