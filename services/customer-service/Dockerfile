@@ -37,7 +37,14 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
  && cp services/customer-service/target/customer-service-*.jar app.jar \
  && java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 
-FROM eclipse-temurin:21.0.13.1_2-jre-noble
+# Tag and digest: the digest decides what is used, the tag tells a reader which release it is.
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443
+# glibc 2.39-0ubuntu8.12 in this base has a HIGH vulnerability (Trivy, fixed in 8.13). Remove this line when
+# a newer eclipse-temurin tag contains 8.13 or later. Only these three packages are upgraded; the apt lists are
+# deleted again, and no tool is added.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin locales \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 # One layer per group, the least frequently changed first
