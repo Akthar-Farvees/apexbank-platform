@@ -580,16 +580,30 @@ jobs:
           IMAGE: ${{ steps.image.outputs.name }}
         run: python3 scripts/ci-trivy-summary.py "$SERVICE" "$IMAGE" "$TRIVY_OUT_DIR/trivy.sarif" "$TRIVY_OUT_DIR/sbom.cdx.json" >> "$GITHUB_STEP_SUMMARY"
 
+      # hashFiles() only sees files under the workspace, never $RUNNER_TEMP, so it returned '' here and the two
+      # uploads below were skipped silently in every run until this check replaced it.
+      - name: Check which reports exist
+        id: reports
+        if: ${{ !cancelled() }}
+        run: |
+          for report in trivy.sarif sbom.cdx.json; do
+            if [[ -s $TRIVY_OUT_DIR/$report ]]; then
+              echo "${report%%.*}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::$report was not written"
+            fi
+          done
+
       # A pull request from a fork has a read-only token, so it cannot upload; its job log has the findings.
       - name: Upload SARIF to code scanning
-        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true && hashFiles(format('{0}/trivy-out/trivy.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true && steps.reports.outputs.trivy == 'true' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/trivy-out/trivy.sarif
           category: trivy-${{ matrix.service }}
 
       - name: Upload the SBOM
-        if: ${{ !cancelled() && hashFiles(format('{0}/trivy-out/sbom.cdx.json', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.reports.outputs.sbom == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ matrix.service }}
@@ -656,6 +670,13 @@ jobs:
       && needs.e2e.result == 'success'
       && needs.config-scan.result == 'success'
       && needs.images.result == 'success' }}
+    # One publish per commit at a time: a push run and a manual run on the same commit would otherwise push, sign and
+    # attest the same tags together. Never cancelled (a half-done publish must finish); a second run waits, then finds
+    # the tags published and checks them (scripts/ci-publish.sh). Per commit, not per branch, so a later commit never
+    # replaces a waiting publish of an earlier one.
+    concurrency:
+      group: publish-${{ github.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     # Per image: load and push 1 to 2 minutes, sign and attest under 1
     timeout-minutes: 30
