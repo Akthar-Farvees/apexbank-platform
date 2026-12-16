@@ -1,7 +1,8 @@
 # Container jobs (`changes`, `trivy-db`, `images`, `config-scan`)
 
 Task 2.6. Builds the service images on a pull request or push, scans them with Trivy and writes an SBOM for each.
-Nothing is pushed to a registry (publishing is Task 2.7). No job here uses a repository secret, so all of them also
+The images are built from the jars that `build-test` built and tested (see "Images are built from the tested
+jars"); no image job runs Maven. Nothing is pushed to a registry (publishing is Task 2.7). No job here uses a repository secret, so all of them also
 run for pull requests from forks, except the SARIF upload (a fork's token is read-only).
 
 ## Jobs
@@ -10,7 +11,7 @@ run for pull requests from forks, except the SARIF upload (a fork's token is rea
 |---|---|
 | `changes` | `scripts/ci-changes.sh` runs `git diff base...head` and prints the services to build as a JSON array. A change in `common/`, the parent `pom.xml`, `.mvn/`, `.dockerignore`, `.trivyignore`, `ci.yml` or the build and scan scripts means **all six**. A change under `services/<name>/` (including its `Dockerfile` and `pom.xml`) means that service. Anything else (docs, tests) builds none. If the base is unknown (new branch, zeros, shallow history) all six are built. |
 | `trivy-db` | Downloads the Trivy vulnerability DB and the Java DB once per day and caches them (`trivy-db-<trivy version>-<date>`), so the matrix jobs restore them (`fail-on-cache-miss`) and run with `--skip-db-update`. |
-| `images` | Matrix over the changed services. Buildx (BuildKit image pinned by digest) with the GitHub Actions layer cache (`scope=image-<service>`), tag `ghcr.io/<owner lower-cased>/apexbank-<service>:<git-sha>`, `load: true`, `push: false`, no attestations. The image is saved as a tarball (the Docker socket is never mounted into a scanner), then: CycloneDX SBOM (artifact `sbom-<service>`, 14 days), then the scan: `--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`. SARIF goes to code scanning with category `trivy-<service>`. `security-events: write` is on this job only. |
+| `images` | Needs `build-test`. Matrix over the changed services: downloads the `service-jars` artifact, checks its checksums and restores the jar of the service. Then Buildx (BuildKit image pinned by digest) with the GitHub Actions layer cache (`scope=image-<service>`, `mode=min`), tag `ghcr.io/<owner lower-cased>/apexbank-<service>:<git-sha>`, `load: true`, `push: false`, no attestations. The image is saved as a tarball (the Docker socket is never mounted into a scanner), then: CycloneDX SBOM (artifact `sbom-<service>`, 14 days), then the scan: `--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`. SARIF goes to code scanning with category `trivy-<service>`. `security-events: write` is on this job only. |
 | `config-scan` | `scripts/ci-config-scan.sh`: Trivy `config` on all Dockerfiles (HIGH and CRITICAL fail), and `scripts/ci-check-compose.py` on `deploy/local/docker-compose.yml`. Always runs; it needs no build. |
 
 **Trivy has no Compose scanner.** `trivy config` reads Dockerfiles, Kubernetes, Terraform, CloudFormation, Helm,
@@ -67,8 +68,8 @@ POM-only step). The image jobs ended after about 20 minutes, not at the 30-minut
 ran Maven three times, each attempt about 6.3 minutes. About nine jobs were downloading at once from GitHub's shared
 runner addresses.
 
-- **Resolver settings, in one place:** `.mvn/maven.config`, read by every Maven call (local, CI jobs and, through
-  `COPY .mvn/maven.config`, the Docker builds). Maven 3.9.16 bundles Maven Resolver 1.9.27; the keys below were read
+- **Resolver settings, in one place:** `.mvn/maven.config`, read by every Maven call (local, `build-test` and
+  `dependency-check`; the Docker builds no longer run Maven). Maven 3.9.16 bundles Maven Resolver 1.9.27; the keys below were read
   from that version's own classes (`ConfigurationProperties`), not from the documentation, because the current
   documentation page lists the Resolver 2.x names `aether.transport.http.*`, which Maven 3.9 ignores.
 
@@ -86,15 +87,68 @@ runner addresses.
 - **Cache:** `dependency-check` has its own Maven repository cache, `m2-dependency-check-<os>-<hash of all POMs>`,
   saved only after a successful scan, so a half-filled cache is never kept. (It cannot share `build-test`'s cache:
   the two run at the same time and need different plugins.)
-- **Load:** the `images` matrix runs at most two builds at once (`max-parallel: 2`), the job limit is 20 minutes and
-  the build step 15.
-- Not done: the Docker builds still download their dependencies on every runner (the Buildx layer cache does not hold
-  the Maven cache mount), and `e2e` still builds six images at once. A decision on how to avoid that is pending.
+- **Images no longer touch Maven Central at all** (next section), so the earlier `max-parallel: 2` on the
+  `images` matrix was removed. Only `build-test` and `dependency-check` still download from Central, with the
+  retry settings and cache above.
+
+## Images are built from the tested jars
+
+Decision (2026-12-16, AGENTS.md Section 9.1 changed with the human's approval): build once, ship the tested
+artifact.
+
+1. `build-test` runs `./mvnw -B -C verify`, then `scripts/ci-jars.sh collect` copies
+   `services/<service>/target/<service>-*.jar` of every service into one directory with a `SHA256SUMS` file, and
+   uploads it as the artifact `service-jars` (1 day). `collect` also checks that each jar is a Spring Boot
+   executable jar and that exactly one exists per service.
+2. `images` and `e2e` need `build-test`. They download the artifact (`actions/download-artifact`, SHA-pinned) and run
+   `scripts/ci-jars.sh restore`, which checks `SHA256SUMS`, deletes any older jar of the service, copies the jar to
+   `services/<service>/target/` and checks the sum again.
+3. The Dockerfile has no Maven stage. Stage 1 is the same digest-pinned Temurin JRE as the runtime; it copies the jar
+   and runs `java -Djarmode=tools -jar app.jar extract --layers`. Stage 2 is the runtime as before (glibc upgrade,
+   user `app` 10001, one layer per group, `JAVA_TOOL_OPTIONS`).
+4. `.dockerignore` lets only `services/*/target/*-*.jar` in from `target/` (the `.jar.original` files, classes and
+   reports stay out). A directory excluded and then partly re-included works with BuildKit; the context was listed
+   to check that exactly the six jars arrive.
+
+Locally: `scripts/build-images.sh [service...]` runs `./mvnw -B -q -C package -DskipTests` for the services and then
+`docker compose build`; `golden-path.sh` and the demo scripts call it. It stops with a message when a service has
+no jar or more than one (a stale jar of an older version).
+
+Measured on a developer machine with a slow, lossy connection to Maven Central and the Ubuntu archive (2026-12-16):
+
+| | Old (Maven in the Dockerfile) | New (jar from `package`) |
+|---|---|---|
+| Maven, `clean package -DskipTests`, all modules, `~/.m2` warm | inside every image build | 9 s, once |
+| Image build, all six, layers for the glibc upgrade cached | not measured (see below) | 9 s in total (1 to 2 s each) |
+| Image build with no cache at all | 2 of 6 finished: identity 561 s, customer 479 s. 4 of 6 failed after 220 to 854 s | about 288 s each, nearly all of it the `apt-get` glibc step (the same step as before) |
+| One image, only the Maven stage invalidated | api-gateway still running after 16 minutes, stopped; a logged re-run of notification-service failed with `Could not transfer ... org.eclipse.sisu.inject ... from central: Read timed out` | 1 to 2 s |
+
+The no-cache rows include the `apt-get` step, which is in both versions, so the saving per image is the Maven part:
+about 270 s for identity-service (561 s against 288 s). The failures of the other old builds were not logged, so their
+cause is not proven; the one logged re-run failed on Maven Central. The `apt-get` step can fail too: one build
+here failed with `Err ... SHA256` hash mismatches on the Ubuntu package indexes (a corrupting connection, not a
+Dockerfile error). Expect CI numbers to differ, and update this table after the first runs on GitHub.
+
+Proof that an image contains the tested jar, checked for all six services after `scripts/build-images.sh`:
+the SHA-256 of `app.jar` inside the `layers` build stage equals that of `services/<s>/target/<s>-*.jar`; every
+`lib/*.jar` in the image equals the matching `BOOT-INF/lib/*.jar` nested in the Maven jar (96 to 127 files per
+service); every file of the image's `app.jar` equals the matching `BOOT-INF/classes` file of the Maven jar (17 to 50
+files; none missing, different or extra).
+
+What this buys and what it costs:
+
+- Buys: the image contains the file the tests ran against (the checksum is compared across jobs); image jobs need
+  no Maven Central, no Maven cache mount and no retry loop; a base image or Dockerfile change rebuilds an image
+  in seconds without recompiling.
+- Costs: `images` and `e2e` now wait for the whole `build-test` job (about 4 to 5 minutes, including the Sonar
+  analysis, whose failure also skips them). A Dockerfile alone is no longer enough to build an image: the jar must
+  exist first. The image is only as reproducible as the jar (Maven output carries build timestamps unless
+  `project.build.outputTimestamp` is set; not set here).
 
 ## Known limits
 
-- The Buildx layer cache does not hold the Maven cache mount, so a layer whose inputs changed downloads its
-  dependencies again.
 - The BuildKit image and the runner's Docker are first-party but not signature-verified here; the BuildKit image
   is pinned by digest.
-- The `apt-get --only-upgrade` step makes the image depend on the Ubuntu archive at build time.
+- The `apt-get --only-upgrade` step makes the image depend on the Ubuntu archive at build time, and the base image
+  comes from Docker Hub (unauthenticated pulls from shared runner addresses can be rate limited too).
+- `build-test` is a single point: when it fails, no image is built or scanned for that run.

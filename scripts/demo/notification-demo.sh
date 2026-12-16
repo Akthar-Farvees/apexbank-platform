@@ -28,7 +28,8 @@ psql_notification() {   # as the service's own database user
   "${C[@]}" exec -T postgres psql -U notification_user -d notification_db -v ON_ERROR_STOP=1 -At -c "$1"
 }
 
-"${C[@]}" up -d --build --wait
+./scripts/build-images.sh   # Maven jars, then the Docker images (the Dockerfiles do not run Maven)
+"${C[@]}" up -d --wait
 "${C[@]}" restart api-gateway && "${C[@]}" up -d --wait   # clears the in-memory rate limits
 
 echo "## register and log in a customer"

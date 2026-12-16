@@ -52,7 +52,8 @@ pay() {   # $1 = Idempotency-Key, $2 = recipient, $3 = amount; A pays
     $BASE/api/v1/payments
 }
 
-"${C[@]}" up -d --build --wait
+./scripts/build-images.sh   # Maven jars, then the Docker images (the Dockerfiles do not run Maven)
+"${C[@]}" up -d --wait
 "${C[@]}" restart api-gateway && "${C[@]}" up -d --wait   # clears the in-memory rate limits
 
 echo "## register A, B and a third user"

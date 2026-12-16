@@ -3,7 +3,8 @@
 # Runs the golden path (AGENTS.md Section 10) against http://localhost:8080 with Newman, then checks that the
 # ledger balances. Needs Docker, Node.js (npm) and deploy/local/.env (scripts/init-local-env.sh).
 # Starts the Compose stack if it is not up and healthy, and leaves it running. A stack that is already up is
-# used as it is: after a code change, rebuild it first with `docker compose ... up -d --build`.
+# used as it is: after a code change, rebuild it first with `scripts/build-images.sh` and
+# `docker compose ... up -d --wait`.
 # Reports: newman/golden-path.txt (what was printed), newman/golden-path.xml (JUnit) and newman/ledger.txt
 # (the ledger check).
 # Exit status: 0 only if every assertion passed and the ledger balances.
@@ -23,8 +24,10 @@ command -v npm > /dev/null || { echo "npm not found: install Node.js" >&2; exit 
 wanted="$("${compose[@]}" config --services | sort)"
 healthy="$("${compose[@]}" ps --format '{{.Service}} {{.Health}}' | awk '$2 == "healthy" { print $1 }' | sort)"
 if [[ "$wanted" != "$healthy" ]]; then
+  echo "## building the images (Maven jars, then Docker)"
+  ./scripts/build-images.sh
   echo "## starting the stack"
-  "${compose[@]}" up -d --build --wait
+  "${compose[@]}" up -d --wait
 fi
 
 echo "## waiting for the gateway (up to $HEALTH_TIMEOUT s)"

@@ -160,6 +160,7 @@ apexbank-platform/
 │       └── local.postman_environment.json
 ├── scripts/
 │   ├── gen-jwt-keys.sh            # creates deploy/local/secrets/jwt-private.pem and jwt-public.pem
+│   ├── build-images.sh            # packages the jars with Maven, then builds the six Docker images from them
 │   ├── golden-path.sh             # runs Newman against the local gateway
 │   ├── docs-preview.sh            # renders contracts/openapi/ into docs-preview/ (git-ignored)
 │   └── check-ledger.sh            # SQL check that every ledger transaction balances
@@ -394,9 +395,10 @@ Framework-light shared code used by the five servlet services:
 ## 9. Docker and local environment
 
 ### 9.1 Dockerfile (one per service, build context = repo root)
-- Stage 1: `maven:3.9-eclipse-temurin-21` — copy POMs first for dependency caching, then sources; `mvn -B -pl services/<name> -am package -DskipTests`.
-- Stage 2: `eclipse-temurin:21-jre` (pinned tag) — extract the Spring Boot layered jar, create user `app` (UID 10001), `USER app`, `EXPOSE <port>`, set `JAVA_TOOL_OPTIONS`, `ENTRYPOINT ["java", ...]`.
-- Build: `docker build -f services/<name>/Dockerfile -t apexbank/<name>:local .`
+- **No Maven in the image build** (changed 2026-12-16, approved by the human): the image contains the jar that Maven built and tested, so a run of tests and the image it ships cannot differ, and image builds do not download from Maven Central. Package first with `./mvnw -B -q package -DskipTests` (or `scripts/build-images.sh`, which does both steps). In CI the `build-test` job uploads the tested jars (`service-jars` artifact, with SHA-256 sums) and the `images` and `e2e` jobs download them.
+- Stage 1: `eclipse-temurin:21.x-jre` (pinned tag and digest) — copy `services/<name>/target/<name>-*.jar` and extract its layers (`java -Djarmode=tools -jar app.jar extract --layers`). `.dockerignore` lets only those jars in from `target/`.
+- Stage 2: the same pinned base — create user `app` (UID 10001), copy the layers (least frequently changed first), `USER app`, `EXPOSE <port>`, set `JAVA_TOOL_OPTIONS`, `ENTRYPOINT ["java", ...]`.
+- Build: `scripts/build-images.sh [service...]`, or after packaging `docker build -f services/<name>/Dockerfile -t apexbank/<name>:local .`
 - Multi-architecture readiness (amd64 + arm64) — no architecture-specific binaries.
 
 ### 9.2 Docker Compose (`deploy/local/docker-compose.yml`)
@@ -410,7 +412,8 @@ Framework-light shared code used by the five servlet services:
 ./scripts/gen-jwt-keys.sh                       # once: creates deploy/local/secrets/*.pem
 ./scripts/init-local-env.sh                     # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                                # build + all tests
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build
+./scripts/build-images.sh                       # jars (Maven), then the six images built from them
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
 ./scripts/golden-path.sh                        # Newman E2E against http://localhost:8080
 ./scripts/check-ledger.sh                       # every ledger transaction balances
 docker compose -f deploy/local/docker-compose.yml down -v

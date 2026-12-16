@@ -55,7 +55,8 @@ balance() {   # $1 = token
   get "$1" /api/v1/wallets/me | sed -n 's/.*"balance":\([0-9.]*\).*/\1/p'
 }
 
-"${C[@]}" up -d --build --wait
+./scripts/build-images.sh   # Maven jars, then the Docker images (the Dockerfiles do not run Maven)
+"${C[@]}" up -d --wait
 "${C[@]}" restart api-gateway && "${C[@]}" up -d --wait   # clears the in-memory rate limits
 
 echo "## register A, B, C and D; A, C and D pass KYC"

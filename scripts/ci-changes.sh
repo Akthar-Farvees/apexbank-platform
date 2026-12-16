@@ -41,7 +41,7 @@ else
   declare -A hit=()
   for file in "${files[@]}"; do
     case $file in
-      common/* | pom.xml | .mvn/* | .dockerignore | .trivyignore | .github/workflows/ci.yml | scripts/ci-changes.sh | scripts/ci-trivy.sh)
+      common/* | pom.xml | .mvn/* | .dockerignore | .trivyignore | .github/workflows/ci.yml | scripts/ci-changes.sh | scripts/ci-trivy.sh | scripts/ci-jars.sh)
         everything=true
         ;;
       services/*/*)

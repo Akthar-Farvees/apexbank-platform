@@ -88,6 +88,20 @@ jobs:
       - name: Build and test
         run: ./mvnw -B -C verify
 
+      # The jars that were just tested are the ones that go into the images: the images and e2e jobs download this
+      # artifact and run no Maven at all (docs/ci/containers.md). SHA256SUMS lets them check what they got.
+      - name: Collect the service jars
+        run: ./scripts/ci-jars.sh collect "$RUNNER_TEMP/service-jars"
+
+      - name: Upload the service jars
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: service-jars
+          path: ${{ runner.temp }}/service-jars
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
       # Fails the job when the quality gate fails (docs/ci/sonarqube.md). Only a pull request from a fork, which
       # gets no secrets, skips the analysis. Any other run without the token fails.
       - name: SonarQube Cloud analysis
@@ -260,11 +274,10 @@ jobs:
     needs: build-test
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
-    # Expected 10 to 15 minutes: six image builds (the Maven repository is downloaded once and shared through a
-    # BuildKit cache mount, but Maven Central can be slow) 4 to 8, stack start 1 to 2, Newman and the ledger
-    # check 1 to 2. Each step below also has its own, tighter limit, so a stalled download or a service that
-    # never becomes healthy fails there with a clear name. 30 leaves room for a slow Central and stops a hang.
-    timeout-minutes: 30
+    # Expected 4 to 8 minutes: the jars come from build-test (no Maven here), six image builds 1 to 2, stack start
+    # 1 to 2, Newman and the ledger check 1 to 2. Each step below also has its own, tighter limit, so a service
+    # that never becomes healthy fails there with a clear name. 20 stops a hang.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -285,8 +298,17 @@ jobs:
             fi
           done < deploy/local/.env
 
+      - name: Download the service jars
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: service-jars
+          path: ${{ runner.temp }}/service-jars
+
+      - name: Restore the service jars
+        run: ./scripts/ci-jars.sh restore "$RUNNER_TEMP/service-jars"
+
       - name: Build the images and start the stack
-        timeout-minutes: 20
+        timeout-minutes: 10
         run: |
           docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
             up -d --build --wait --wait-timeout 300
@@ -429,22 +451,19 @@ jobs:
   # loaded into the local Docker daemon; publishing is Task 2.7. Needs no secret, so it also runs for forks.
   images:
     name: image (${{ matrix.service }})
-    needs: [changes, trivy-db]
+    needs: [changes, trivy-db, build-test]
     if: ${{ needs.changes.outputs.any == 'true' }}
     runs-on: ubuntu-24.04
-    # A healthy build takes 2 to 3 minutes. The Maven resolver and the Dockerfile retry a rate-limited Maven
-    # Central (HTTP 429) for a while; the build step below stops at 15 minutes, so a stuck download fails with
-    # its own name instead of using the whole job.
-    timeout-minutes: 20
+    # No Maven here: the image is built from the jar that build-test produced. Pulling the base image, the
+    # layer extraction and the scan take 2 to 3 minutes; the build step stops at 8, so a stuck pull fails with its
+    # own name.
+    timeout-minutes: 15
     permissions:
       contents: read
       # Only this job uploads SARIF to the Security tab
       security-events: write
     strategy:
       fail-fast: false
-      # At most two image builds at once: six builds downloading together, next to the other Maven jobs, is
-      # what made Maven Central answer 429 (run 49761821494).
-      max-parallel: 2
       matrix:
         service: ${{ fromJSON(needs.changes.outputs.services) }}
     steps:
@@ -461,6 +480,18 @@ jobs:
 
       - name: Check the ignore file
         run: python3 scripts/ci-check-suppressions.py .trivyignore
+
+      - name: Download the service jars
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: service-jars
+          path: ${{ runner.temp }}/service-jars
+
+      # Checks the checksums of the whole artifact, then puts this service's jar where the Dockerfile copies it from.
+      - name: Restore the jar of this service
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: ./scripts/ci-jars.sh restore "$RUNNER_TEMP/service-jars" "$SERVICE"
 
       - name: Name the image
         id: image
@@ -486,7 +517,7 @@ jobs:
 
       # No push, no attestations (a loaded image must be a single manifest), never the latest tag.
       - name: Build the image
-        timeout-minutes: 15
+        timeout-minutes: 8
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -497,7 +528,9 @@ jobs:
           provenance: false
           sbom: false
           cache-from: type=gha,scope=image-${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.service }}
+          # min: only the layers of the final image. The jar layers differ in every build; the base and the glibc
+          # upgrade layers are what a later run can reuse.
+          cache-to: type=gha,mode=min,scope=image-${{ matrix.service }}
 
       # Trivy reads a tarball, so that the Docker socket is never mounted into a scanner container.
       - name: Export the image
