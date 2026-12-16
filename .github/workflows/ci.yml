@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Trivy runs from its own container image, never from trivy-action or setup-trivy (the March 2026 compromise,
+  # GHSA-69fq-xp46-6x23). v0.77.0 was published on 2026-12-01 and its signature was verified with cosign
+  # (docs/ci/containers.md). To update: pick a release, verify it the same way, change both parts here.
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 # A new push to a pull request cancels its older run. Runs on main are never cancelled or queued.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
@@ -81,6 +87,20 @@ jobs:
       # -C fails the build on a missing or wrong dependency checksum.
       - name: Build and test
         run: ./mvnw -B -C verify
+
+      # The jars that were just tested are the ones that go into the images: the images and e2e jobs download this
+      # artifact and run no Maven at all (docs/ci/containers.md). SHA256SUMS lets them check what they got.
+      - name: Collect the service jars
+        run: ./scripts/ci-jars.sh collect "$RUNNER_TEMP/service-jars"
+
+      - name: Upload the service jars
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: service-jars
+          path: ${{ runner.temp }}/service-jars
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
       # Fails the job when the quality gate fails (docs/ci/sonarqube.md). Only a pull request from a fork, which
       # gets no secrets, skips the analysis. Any other run without the token fails.
@@ -151,14 +171,23 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+100000002.0.LTS'
           verify-signature: true
-          cache: maven
-          # build-test saves this cache; this job downloads fewer files and must not save it first
-          cache-read-only: true
 
       - name: Download the Maven distribution
         env:
           MVNW_VERBOSE: 'true'
         run: ./scripts/ci-mvnw-download.sh
+
+      # Its own Maven repository cache: this job needs plugins that build-test never downloads (Dependency-Check),
+      # and it runs at the same time as build-test, so it cannot rely on that job's cache. Without a cache, every
+      # run downloads everything from Maven Central, which answers 429 (Too Many Requests) when many runners
+      # share its addresses. Saved only after a complete run (see below), so a half-filled cache is never kept.
+      - name: Restore the Maven repository
+        id: m2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: m2-dependency-check-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: m2-dependency-check-${{ runner.os }}-
 
       - name: Check the suppression file
         run: python3 scripts/ci-check-suppressions.py
@@ -207,8 +236,18 @@ jobs:
 
       # compile lets the modules resolve each other. Fails at CVSS 7 or higher (parent POM).
       - name: Scan the dependencies
+        id: scan
         if: ${{ steps.update.outputs.ready == 'true' }}
         run: ./mvnw -B -C compile org.owasp:dependency-check-maven:aggregate -DautoUpdate=false
+
+      # Only when the scan succeeded: then every plugin and dependency was downloaded. A scan that fails on a
+      # finding does not save, and the next run downloads again. An exact hit is never saved over.
+      - name: Save the Maven repository
+        if: ${{ steps.scan.outcome == 'success' && steps.m2.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2.outputs.cache-primary-key }}
 
       - name: Upload the HTML report
         if: ${{ !cancelled() && hashFiles('target/dependency-check-report.html') != '' }}
@@ -235,11 +274,10 @@ jobs:
     needs: build-test
     if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
-    # Expected 10 to 15 minutes: six image builds (the Maven repository is downloaded once and shared through a
-    # BuildKit cache mount, but Maven Central can be slow) 4 to 8, stack start 1 to 2, Newman and the ledger
-    # check 1 to 2. Each step below also has its own, tighter limit, so a stalled download or a service that
-    # never becomes healthy fails there with a clear name. 30 leaves room for a slow Central and stops a hang.
-    timeout-minutes: 30
+    # Expected 4 to 8 minutes: the jars come from build-test (no Maven here), six image builds 1 to 2, stack start
+    # 1 to 2, Newman and the ledger check 1 to 2. Each step below also has its own, tighter limit, so a service
+    # that never becomes healthy fails there with a clear name. 20 stops a hang.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -260,8 +298,17 @@ jobs:
             fi
           done < deploy/local/.env
 
+      - name: Download the service jars
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: service-jars
+          path: ${{ runner.temp }}/service-jars
+
+      - name: Restore the service jars
+        run: ./scripts/ci-jars.sh restore "$RUNNER_TEMP/service-jars"
+
       - name: Build the images and start the stack
-        timeout-minutes: 20
+        timeout-minutes: 10
         run: |
           docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
             up -d --build --wait --wait-timeout 300
@@ -324,3 +371,236 @@ jobs:
         run: |
           docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
             down -v --remove-orphans
+
+  # Which services need an image: a git diff against the base (scripts/ci-changes.sh). A change in common/, the
+  # parent POM, .mvn/ or the build and scan setup means all six.
+  changes:
+    name: changes
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.diff.outputs.services }}
+      any: ${{ steps.diff.outputs.any }}
+    steps:
+      - name: Check out with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide which services changed
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          # A pull request: its base branch. A push: the head before the push (zeros on a new branch).
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: ./scripts/ci-changes.sh
+
+  # Downloads the Trivy vulnerability DB and the Java DB once per day and caches them, so that the six scan jobs
+  # restore them instead of each downloading about 100 MB from a registry that can be slow or rate limited.
+  trivy-db:
+    name: trivy-db
+    needs: changes
+    if: ${{ needs.changes.outputs.any == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      key: ${{ steps.name.outputs.key }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Name the cache
+        id: name
+        run: |
+          version=${TRIVY_IMAGE#*trivy:}
+          version=${version%%@*}
+          echo "prefix=trivy-db-$version-" >> "$GITHUB_OUTPUT"
+          echo "key=trivy-db-$version-$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the databases
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: ${{ steps.name.outputs.key }}
+          restore-keys: ${{ steps.name.outputs.prefix }}
+
+      # Trivy checks the age of what it restored and downloads only when it is out of date.
+      - name: Download the databases
+        if: ${{ steps.restore.outputs.cache-hit != 'true' }}
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          TRIVY_OUT_DIR: ${{ runner.temp }}/trivy-out
+        run: |
+          ./scripts/ci-trivy.sh image --timeout 15m --download-db-only
+          ./scripts/ci-trivy.sh image --timeout 15m --download-java-db-only
+
+      - name: Save the databases
+        if: ${{ steps.restore.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: ${{ steps.name.outputs.key }}
+
+  # One image per changed service: build, SBOM, vulnerability scan, SARIF. The images are built here and only
+  # loaded into the local Docker daemon; publishing is Task 2.7. Needs no secret, so it also runs for forks.
+  images:
+    name: image (${{ matrix.service }})
+    needs: [changes, trivy-db, build-test]
+    if: ${{ needs.changes.outputs.any == 'true' }}
+    runs-on: ubuntu-24.04
+    # No Maven here: the image is built from the jar that build-test produced. Pulling the base image, the
+    # layer extraction and the scan take 2 to 3 minutes; the build step stops at 8, so a stuck pull fails with its
+    # own name.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Only this job uploads SARIF to the Security tab
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    steps:
+      # The runner context is not available in a job's env, so the paths are set here for all later steps.
+      - name: Set the Trivy directories
+        run: |
+          echo "TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy-cache" >> "$GITHUB_ENV"
+          echo "TRIVY_OUT_DIR=$RUNNER_TEMP/trivy-out" >> "$GITHUB_ENV"
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the ignore file
+        run: python3 scripts/ci-check-suppressions.py .trivyignore
+
+      - name: Download the service jars
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: service-jars
+          path: ${{ runner.temp }}/service-jars
+
+      # Checks the checksums of the whole artifact, then puts this service's jar where the Dockerfile copies it from.
+      - name: Restore the jar of this service
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: ./scripts/ci-jars.sh restore "$RUNNER_TEMP/service-jars" "$SERVICE"
+
+      - name: Name the image
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          # Registry names must be lower case, GitHub account names need not be
+          echo "name=ghcr.io/${OWNER,,}/apexbank-${SERVICE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Trivy databases
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: ${{ needs.trivy-db.outputs.key }}
+          fail-on-cache-miss: true
+
+      # The BuildKit image is pinned by digest, so that no floating Docker Hub tag decides what builds the images.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      # No push, no attestations (a loaded image must be a single manifest), never the latest tag.
+      - name: Build the image
+        timeout-minutes: 8
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          tags: ${{ steps.image.outputs.name }}
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=image-${{ matrix.service }}
+          # min: only the layers of the final image. The jar layers differ in every build; the base and the glibc
+          # upgrade layers are what a later run can reuse.
+          cache-to: type=gha,mode=min,scope=image-${{ matrix.service }}
+
+      # Trivy reads a tarball, so that the Docker socket is never mounted into a scanner container.
+      - name: Export the image
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          mkdir -p "$TRIVY_OUT_DIR"
+          docker save --output "$TRIVY_OUT_DIR/image.tar" "$IMAGE"
+
+      - name: Create the SBOM (CycloneDX)
+        run: |
+          ./scripts/ci-trivy.sh image --input /out/image.tar --format cyclonedx --skip-db-update --skip-java-db-update \
+            --output /out/sbom.cdx.json
+
+      # --ignore-unfixed: only what an update can fix. The exit code gates the pipeline; the SARIF still gets
+      # written first, and the next steps run after a failure.
+      - name: Scan the image for vulnerabilities and secrets
+        id: scan
+        run: |
+          ./scripts/ci-trivy.sh image --input /out/image.tar \
+            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 \
+            --skip-db-update --skip-java-db-update --ignorefile /work/.trivyignore \
+            --format sarif --output /out/trivy.sarif
+
+      - name: Summarise the scan
+        if: ${{ !cancelled() }}
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: python3 scripts/ci-trivy-summary.py "$SERVICE" "$IMAGE" "$TRIVY_OUT_DIR/trivy.sarif" "$TRIVY_OUT_DIR/sbom.cdx.json" >> "$GITHUB_STEP_SUMMARY"
+
+      # A pull request from a fork has a read-only token, so it cannot upload; its job log has the findings.
+      - name: Upload SARIF to code scanning
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true && hashFiles(format('{0}/trivy-out/trivy.sarif', runner.temp)) != '' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-out/trivy.sarif
+          category: trivy-${{ matrix.service }}
+
+      - name: Upload the SBOM
+        if: ${{ !cancelled() && hashFiles(format('{0}/trivy-out/sbom.cdx.json', runner.temp)) != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.service }}
+          path: ${{ runner.temp }}/trivy-out/sbom.cdx.json
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
+  # Misconfigurations in the Dockerfiles and the Compose file. Always runs (it is quick and needs no build). The
+  # checks are the ones built into the pinned Trivy version, so the result does not change with the day.
+  config-scan:
+    name: config-scan
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The runner context is not available in a job's env, so the paths are set here for all later steps.
+      - name: Set the Trivy directories
+        run: |
+          echo "TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy-cache" >> "$GITHUB_ENV"
+          echo "TRIVY_OUT_DIR=$RUNNER_TEMP/trivy-out" >> "$GITHUB_ENV"
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the ignore file
+        run: python3 scripts/ci-check-suppressions.py .trivyignore
+
+      - name: Scan the Dockerfiles and the Compose file
+        run: ./scripts/ci-config-scan.sh

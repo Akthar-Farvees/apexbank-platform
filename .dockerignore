@@ -1,7 +1,12 @@
 # The build context is the repository root. Local secrets must never reach it.
 .git
 .claude
+# Build output stays out, except the one jar per service that the Dockerfile copies (the Maven build is not part of
+# the image build). Order matters: a later line overrides an earlier one.
 **/target
+!services/*/target
+services/*/target/*
+!services/*/target/*-*.jar
 deploy/local/.env*
 deploy/local/secrets
 **/*.pem
@@ -9,3 +14,5 @@ deploy/local/secrets
 **/*.p12
 **/*.jks
 newman
+**/node_modules
+docs-preview

@@ -29,7 +29,7 @@ Each service owns its database; data from other services is obtained only throug
 - Node.js 16 or later with npm (`scripts/golden-path.sh` installs Newman from the lockfile `tests/e2e/package-lock.json` with `npm ci --ignore-scripts`, on first use)
 - `curl` and `openssl`
 - Ports 8080 and 5432 free on `127.0.0.1`
-- Internet access for the first build: Maven, the base images and Newman are downloaded. The image builds need BuildKit (the default in current Docker): Maven's repository is kept in a build cache shared by all six, so it is downloaded once.
+- Internet access for the first build: Maven's dependencies, the base images and Newman are downloaded. The Dockerfiles do not run Maven: [`scripts/build-images.sh`](scripts/build-images.sh) packages the jars with `./mvnw`, then builds the images from them.
 
 ## Run it locally
 
@@ -40,7 +40,8 @@ git clone git@github.com:Akthar-Farvees/apexbank-platform.git && cd apexbank-pla
 ./scripts/gen-jwt-keys.sh        # once: creates deploy/local/secrets/*.pem
 ./scripts/init-local-env.sh      # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                 # build and all tests (needs Docker, for Testcontainers)
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build --wait
+./scripts/build-images.sh        # the jars (Maven), then the six Docker images built from them
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
 ./scripts/golden-path.sh         # end-to-end test through the gateway, then the ledger check
 ```
 
@@ -58,7 +59,7 @@ The contracts in [`contracts/openapi/`](contracts/openapi/) are the API document
 
 [`tests/e2e/golden-path.postman_collection.json`](tests/e2e/golden-path.postman_collection.json) walks through AGENTS.md Section 10: two new customers register, pass KYC, one borrows and pays the other, and replays, refusals, access control and notifications are checked. Every run creates new customers, so it can be repeated on the same database.
 
-`scripts/golden-path.sh` starts the stack if it is not up and healthy, and leaves it running. A stack that is already up is used as it is, so rebuild with the `up -d --build --wait` command after a code change.
+`scripts/golden-path.sh` starts the stack if it is not up and healthy, and leaves it running. A stack that is already up is used as it is, so after a code change run `./scripts/build-images.sh` and then the `up -d --wait` command again.
 
 Reports are written to the git-ignored `newman/` directory:
 
@@ -94,11 +95,13 @@ A servlet service that depends on `common` gets, through auto-configuration: Pro
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `secret-scan` job runs Gitleaks (image pinned by digest) over a pull request's commits, or over the full history on `main` and once a week, and uploads the findings to code scanning. The `build-test` job runs `./mvnw -B -C verify`, sends the code and coverage to SonarQube Cloud and fails if the [quality gate](docs/ci/sonarqube.md) fails or `SONAR_TOKEN` is missing (only pull requests from forks skip the analysis), writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`. The `secret-scan` job runs Gitleaks (image pinned by digest) over a pull request's commits, or over the full history on `main` and once a week, and uploads the findings to code scanning. The `build-test` job runs `./mvnw -B -C verify`, uploads the six tested service jars as the artifact `service-jars` (1 day; the images and `e2e` jobs build from exactly these files and run no Maven), sends the code and coverage to SonarQube Cloud and fails if the [quality gate](docs/ci/sonarqube.md) fails or `SONAR_TOKEN` is missing (only pull requests from forks skip the analysis), writes test counts and line coverage to the run's summary page, and keeps the Surefire, Failsafe and JaCoCo reports as artifacts for 14 days.
 
 The `dependency-check` job runs OWASP Dependency-Check over the runtime and compile dependencies of all modules, on the same events and weekly, and fails on any vulnerability with a CVSS score of 7 or higher. It uploads an HTML report as an artifact and the findings to code scanning. It needs the `NVD_API_KEY` secret and fails without it (only pull requests from forks skip it). Fix a finding by upgrading the dependency. Suppress only a proven false positive, in [`dependency-check-suppressions.xml`](dependency-check-suppressions.xml), with `<notes>` giving the reason and an `until` date.
 
-The `e2e` job (after `build-test`) builds the six images, starts the Compose stack with passwords and a JWT key pair generated fresh on the runner (it uses no repository secret), runs `./scripts/golden-path.sh` and always runs `down -v` at the end. The run's summary page shows Newman's requests and assertions, any failed assertion, and the ledger result. The Newman reports (JUnit XML and CLI text) are kept as the `e2e-newman` artifact for 14 days. After a failure only, the Compose logs are kept as `e2e-compose-logs` for 7 days; [`scripts/ci-check-no-secrets.sh`](scripts/ci-check-no-secrets.sh) first checks both for this run's secret values, JWTs and private keys, and a match stops the upload. Details, the timeout and the image build cache: [docs/ci/e2e.md](docs/ci/e2e.md).
+The `e2e` job (after `build-test`) builds the six images from the tested jars, starts the Compose stack with passwords and a JWT key pair generated fresh on the runner (it uses no repository secret), runs `./scripts/golden-path.sh` and always runs `down -v` at the end. The run's summary page shows Newman's requests and assertions, any failed assertion, and the ledger result. The Newman reports (JUnit XML and CLI text) are kept as the `e2e-newman` artifact for 14 days. After a failure only, the Compose logs are kept as `e2e-compose-logs` for 7 days; [`scripts/ci-check-no-secrets.sh`](scripts/ci-check-no-secrets.sh) first checks both for this run's secret values, JWTs and private keys, and a match stops the upload. Details and the timeout: [docs/ci/e2e.md](docs/ci/e2e.md).
+
+The `changes` job decides with `git diff` which services changed (a change in `common/`, the parent POM, `.mvn/` or the build and scan setup means all six). For each of them the `images` job (after `build-test`) builds the image from the tested jar with Docker Buildx (GitHub Actions layer cache, tag `ghcr.io/<owner>/apexbank-<service>:<git-sha>`, never `latest`, not pushed), writes a CycloneDX SBOM (artifact `sbom-<service>`, 14 days) and scans the image with Trivy, failing on fixable HIGH or CRITICAL findings; the findings go to code scanning under the category `trivy-<service>`. The `config-scan` job checks the Dockerfiles with Trivy and the Compose file with a small script, and fails on HIGH or CRITICAL misconfigurations. Trivy runs from its image pinned by digest and verified with cosign, never from `trivy-action`. [`.trivyignore`](.trivyignore) is empty; each entry needs a justification and an expiry date. Details: [docs/ci/containers.md](docs/ci/containers.md).
 
 Limits of the secret scan:
 

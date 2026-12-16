@@ -7,7 +7,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 C=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
-"${C[@]}" up -d --build --wait
+./scripts/build-images.sh   # Maven jars, then the Docker images (the Dockerfiles do not run Maven)
+"${C[@]}" up -d --wait
 "${C[@]}" restart api-gateway && "${C[@]}" up -d --wait   # clears the in-memory rate limits
 
 BASE=http://localhost:8080

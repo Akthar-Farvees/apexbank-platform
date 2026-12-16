@@ -1,0 +1,10 @@
+# Trivy ignore list. It starts empty: fix a finding instead of ignoring it.
+#
+# An entry is one line, `<CVE or check id> exp:yyyy-mm-dd`, with its justification in the comment lines directly
+# above it: why it cannot be exploited here, or why it cannot be fixed yet, and what will end the exception.
+# The expiry date is at most 90 days away. Trivy stops ignoring an id after its date, and
+# scripts/ci-check-suppressions.py (run by the CI job `images`) fails on a missing justification or date.
+#
+# Example (do not uncomment):
+#   # The vulnerable class is only reachable from a CLI that the image does not contain. Remove when the base image is bumped.
+#   CVE-2099-00000 exp:2027-02-01

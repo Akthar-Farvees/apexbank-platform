@@ -8,7 +8,9 @@ to `main`, after `build-test`.
 1. `scripts/gen-jwt-keys.sh` and `scripts/init-local-env.sh` create a new RSA key pair and new random passwords
    on the runner. Nothing comes from the repository or from GitHub secrets, so the job also runs for pull
    requests from forks. The generated values are also registered with `::add-mask::`.
-2. `docker compose up -d --build --wait` builds the six images and waits until every service reports healthy.
+2. `scripts/ci-jars.sh restore` puts the six jars from the `service-jars` artifact of this run (built and tested by
+   `build-test`) into `services/*/target/`, after checking their checksums. `docker compose up -d --build --wait`
+   then builds the six images from them, without Maven, and waits until every service reports healthy.
 3. `scripts/golden-path.sh` installs Newman with `npm ci --ignore-scripts` from `tests/e2e/package-lock.json` (see
    below), runs it and then
    `scripts/check-ledger.sh`. It writes `newman/golden-path.txt`, `newman/golden-path.xml` and `newman/ledger.txt`.
@@ -41,29 +43,25 @@ regression cannot publish one.
 
 ## Timeout
 
-`timeout-minutes: 30`. A normal run is expected to take 10 to 15 minutes (an estimate: adjust it after the first runs on GitHub): image builds 4 to 8 (the first build of a run
-downloads Maven's repository once; the six builds share it), stack start 1 to 2, Newman and the ledger check
-about 1. Measured locally with a cold build cache: 573 s for all six images. The build and start step has its own
-limit of 20 minutes and the golden path 8, so that a stalled download or a service that never becomes healthy
-fails in the step that caused it. 30 is long enough for a slow Maven Central and short enough to stop a hang.
+`timeout-minutes: 20`. A normal run is expected to take 4 to 8 minutes (an estimate: adjust it after the first runs
+on GitHub): jar download under 1, image builds 1 to 2 (the Dockerfiles only extract the jar's layers), stack start
+1 to 2, Newman and the ledger check 1 to 2. The build and start step has its own limit of 10 minutes and the golden
+path 8, so that a stalled pull or a service that never becomes healthy fails in the step that caused it.
 
-## Image build cache and Maven retries
+## Images are built from the tested jars
 
-Each service Dockerfile mounts a BuildKit cache at `/root/.m2` (`--mount=type=cache,target=/root/.m2,sharing=locked`).
-The six builds of one `docker compose build` share it, so Maven downloads each artifact once instead of six times.
-`sharing=locked` lets one build write at a time, which avoids two Maven processes writing the same repository
-files; the cost is that the Maven steps of the six builds run one after the other. The cache is not part of the
-image, and a fresh runner starts with an empty one.
-
-`MAVEN_ARGS` sets the resolver to retry a failed download 5 times, to wait at most 20 s to connect and 60 s for
-data (the default read timeout is 30 minutes). Each Maven call is also repeated up to 3 times with a pause, which
-covers timeouts; artifacts already downloaded stay in the cache, so a repeat continues where the last one stopped.
+The Dockerfiles do not run Maven (AGENTS.md Section 9.1). `build-test` runs `./mvnw -B -C verify`, collects
+`services/<service>/target/<service>-*.jar` with their SHA-256 sums into the artifact `service-jars`, and this job
+(and `images`) downloads that artifact, verifies the sums and builds the images from the same files. So the image
+contains the jar that the tests ran against, and no job besides `build-test` and `dependency-check` talks to Maven
+Central. Details: [containers.md](containers.md).
 
 ## Run it locally
 
 ```bash
 ./scripts/gen-jwt-keys.sh && ./scripts/init-local-env.sh       # once
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --build --wait
+./scripts/build-images.sh                                      # Maven jars, then the images
+docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
 ./scripts/golden-path.sh
 python3 scripts/ci-e2e-summary.py                              # the job summary
 ./scripts/ci-check-no-secrets.sh newman                        # the upload guard
