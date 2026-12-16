@@ -11,7 +11,7 @@ run for pull requests from forks, except the SARIF upload (a fork's token is rea
 |---|---|
 | `changes` | `scripts/ci-changes.sh` runs `git diff base...head` and prints the services to build as a JSON array. A change in `common/`, the parent `pom.xml`, `.mvn/`, `.dockerignore`, `.trivyignore`, `ci.yml` or the build and scan scripts means **all six**. A change under `services/<name>/` (including its `Dockerfile` and `pom.xml`) means that service. Anything else (docs, tests) builds none. If the base is unknown (new branch, zeros, shallow history) all six are built. |
 | `trivy-db` | Downloads the Trivy vulnerability DB and the Java DB once per day and caches them (`trivy-db-<trivy version>-<date>`), so the matrix jobs restore them (`fail-on-cache-miss`) and run with `--skip-db-update`. |
-| `images` | Needs `build-test`. Matrix over the changed services: downloads the `service-jars` artifact, checks its checksums and restores the jar of the service. Then Buildx (BuildKit image pinned by digest) with the GitHub Actions layer cache (`scope=image-<service>`, `mode=min`), tag `ghcr.io/<owner lower-cased>/apexbank-<service>:<git-sha>`, `load: true`, `push: false`, no attestations. The image is saved as a tarball (the Docker socket is never mounted into a scanner), then: CycloneDX SBOM (artifact `sbom-<service>`, 14 days), then the scan: `--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`. SARIF goes to code scanning with category `trivy-<service>`. `security-events: write` is on this job only. |
+| `images` | Needs `build-test`. Matrix over the changed services: downloads the `service-jars` artifact, checks its checksums and restores the jar of the service. Then Buildx with the `docker` driver (no BuildKit image to pull, no layer cache; see "No Docker Hub pulls in CI"), base image from ECR Public, tag `ghcr.io/<owner lower-cased>/apexbank-<service>:<git-sha>`, `load: true`, `push: false`, no attestations. The image is saved as a tarball (the Docker socket is never mounted into a scanner), then: CycloneDX SBOM (artifact `sbom-<service>`, 14 days), then the scan: `--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`. SARIF goes to code scanning with category `trivy-<service>`. `security-events: write` is on this job only. |
 | `config-scan` | `scripts/ci-config-scan.sh`: Trivy `config` on all Dockerfiles (HIGH and CRITICAL fail), and `scripts/ci-check-compose.py` on `deploy/local/docker-compose.yml`. Always runs; it needs no build. |
 
 **Trivy has no Compose scanner.** `trivy config` reads Dockerfiles, Kubernetes, Terraform, CloudFormation, Helm,
@@ -45,6 +45,82 @@ cosign verify \
 To update: pick a release outside the window, resolve its digest (`docker buildx imagetools inspect`), run the
 command above, and change `TRIVY_IMAGE`. The vulnerability DB and Java DB are downloaded from `ghcr.io` or
 `mirror.gcr.io` by Trivy itself; their signatures are not verified here.
+
+## No Docker Hub pulls in CI
+
+**Why.** Runs 49894301343 and 49894381030 (main, after Task 2.7) failed before publish: the six `images` jobs at
+"Set up Docker Buildx" (`unauthorized: incorrect username or password` pulling `moby/buildkit`) and `e2e` at "Build
+the images and start the stack" (`toomanyrequests` pulling `postgres`). CI never logs in to Docker Hub, and
+anonymous pulls are limited per IP; GitHub's shared runner addresses use up that allowance. The pull request run
+ten minutes earlier passed, which is what an address-dependent limit looks like. No secret was added: CI no longer
+depends on Docker Hub at all.
+
+**Every Docker Hub pull in CI, and what replaced it**
+
+| Pull | Used by | Now |
+|---|---|---|
+| `moby/buildkit:v0.35.2@sha256:806a47f6...` | `images` (Buildx `driver-opts`) | Not pulled: Buildx `driver: docker` |
+| `eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c...` | `FROM` in the six Dockerfiles (`images`, and `e2e` through Compose) | `public.ecr.aws/docker/library/eclipse-temurin:...@sha256:d8c4be3c...`, passed as `--build-arg BASE_IMAGE` |
+| `postgres:16.16-alpine3.24` | `e2e` (Compose) | `public.ecr.aws/docker/library/postgres:16.16-alpine3.24@sha256:39c81b2e...`, from `deploy/local/docker-compose.ci.yml` |
+
+Nothing else in CI pulls from Docker Hub: Trivy and Gitleaks come from `ghcr.io` (by digest), Newman is installed
+with npm, and the `curlimages/curl` and Redocly images are used only by local scripts (`scripts/demo/`,
+`scripts/docs-preview.sh`), which CI does not run.
+
+**How.** The Dockerfiles keep their Docker Hub reference as the default of `ARG BASE_IMAGE`, so a local
+`docker build` or `scripts/build-images.sh` is unchanged. CI passes the ECR Public reference in `BASE_IMAGE`. In
+`e2e`, Compose reads a second file, `deploy/local/docker-compose.ci.yml`, which replaces the postgres image and sets
+the build argument of all six services; `docker-compose.yml` itself is not changed. Both CI references are written
+once, in the `env` block of `ci.yml` (`CI_BASE_IMAGE`, `CI_POSTGRES_IMAGE`) and have no default in the override, so a
+missing value stops Compose instead of falling back to Docker Hub. `scripts/ci-check-base-images.py` (job
+`config-scan`) fails if the CI reference is not the ECR Public mirror of the same repository, with the same tag, the
+same digest as the Dockerfiles, or if the Dockerfiles do not share one default.
+
+**Trivy scans what is published.** The image is built once, from `BASE_IMAGE`; that tarball is the one that is
+scanned, SBOM'd and published (`ci-publish.sh` compares the config digest). The base reference differs only in the
+registry host, and the digest is the same, so the layers are the same.
+
+**Digest proof** (2026-12-17, `docker buildx imagetools inspect`; the manifest-list digest is what a `@sha256:`
+reference selects):
+
+| Image | Docker Hub (`docker.io/library`) | ECR Public (`public.ecr.aws/docker/library`) |
+|---|---|---|
+| `eclipse-temurin@sha256:d8c4be3c...dfd443` (our pin) | resolves, digest `d8c4be3c3bfb...cdfd443` | resolves, digest `d8c4be3c3bfb...cdfd443` |
+| `eclipse-temurin:21.0.13.1_2-jre-noble` (tag, today) | `sha256:db4cf613...05a25` | `sha256:db4cf613...05a25` |
+| `postgres:16.16-alpine3.24` (tag, today) | `sha256:39c81b2e...79ca3` | `sha256:39c81b2e...79ca3` |
+
+- **The pinned digest is on both registries**, so the mirror serves exactly the image we pinned. A digest names its
+  content, so there is nothing to trust beyond that equality.
+- **The Temurin tag has moved since we pinned it** (Docker Hub and ECR now both resolve it to `db4cf613...`, a
+  rebuild). We did not take it: the digest pin is unchanged, so the images are the same as before this task, and the
+  glibc `--only-upgrade` step stays. Update the pin deliberately, in all six Dockerfiles and in `ci.yml`.
+- **Postgres was pinned by tag only** in Compose, so there was no digest to compare. The ECR digest is the one that
+  Docker Hub serves for the same tag today; CI now pins it, which is stricter than before. A later rebuild of the
+  tag on Docker Hub does not change CI. Local Compose still follows the tag.
+
+To re-check before changing a pin:
+
+```bash
+for r in docker.io/library public.ecr.aws/docker/library; do
+  docker buildx imagetools inspect "$r/eclipse-temurin@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443" | grep -m1 '^Digest:'
+done
+```
+
+**BuildKit.** `moby/buildkit` is not an Official Image: only Docker Hub serves it (not found on ECR Public, GHCR
+answers 403 and Quay 401 to anonymous requests). `mirror.gcr.io` returned the same digest, but it is a pull-through
+cache of Docker Hub, not a registry we control, so it would only move the dependency. The `docker` driver removes the
+pull entirely and needs no secret: the build runs in the BuildKit built into the runner's Docker engine, and
+`load: true`, `docker save` and the config digest work as before (tested locally: build with `BASE_IMAGE` set to the
+ECR reference, `docker save`, `scripts/ci-image-digest.py`).
+- **Cost 1: no layer cache.** The `docker` driver cannot export the GitHub Actions cache (`type=gha`) on a runner
+  with the classic image store, so `cache-from` and `cache-to` were removed. Each image build now pulls the base
+  from ECR and runs the `apt-get` step; the jar layers were never cacheable. Expect a minute or so more per image.
+  This was not measured on a runner; this machine uses the containerd image store, which behaves differently, so the
+  restriction itself is from the Buildx documentation and not reproduced here.
+- **Cost 2: the BuildKit version is the runner's** (it was pinned by digest before). The image content is still
+  decided by the pinned base digest and the tested jar. If a pinned BuildKit is wanted again, host it in our own
+  registry (mirror by digest into GHCR or ECR with a one-time, human-run `crane copy`) and use
+  `driver-opts: image=<that>`; this needs an account decision, so it was not done here.
 
 ## `.trivyignore`
 
@@ -147,8 +223,9 @@ What this buys and what it costs:
 
 ## Known limits
 
-- The BuildKit image and the runner's Docker are first-party but not signature-verified here; the BuildKit image
-  is pinned by digest.
-- The `apt-get --only-upgrade` step makes the image depend on the Ubuntu archive at build time, and the base image
-  comes from Docker Hub (unauthenticated pulls from shared runner addresses can be rate limited too).
+- The runner's Docker and BuildKit are first-party but not signature-verified or pinned here: the `docker` driver
+  uses the version that the runner image ships.
+- The `apt-get --only-upgrade` step makes the image depend on the Ubuntu archive at build time.
+- The ECR Public mirror and ECR Public's own rate limits are an availability dependency too, but every pull is by
+  digest, so a wrong or tampered image cannot be used.
 - `build-test` is a single point: when it fails, no image is built or scanned for that run.
