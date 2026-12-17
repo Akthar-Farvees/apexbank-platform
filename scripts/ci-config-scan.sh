@@ -17,7 +17,7 @@ status=0
 python3 -I - "$TRIVY_OUT_DIR/config.json" <<'PY' || status=1
 import json, sys
 targets = [r["Target"] for r in json.load(open(sys.argv[1])).get("Results", []) if r.get("Type") == "dockerfile"]
-expected = 6
+expected = 7  # the six services and the base image pin file (deploy/base-images/Dockerfile)
 print(f"Trivy scanned {len(targets)} Dockerfile(s): {', '.join(sorted(targets))}")
 if len(targets) < expected:
     print(f"::error::Expected {expected} Dockerfiles, Trivy scanned {len(targets)}")

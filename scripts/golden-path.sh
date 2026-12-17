@@ -4,7 +4,7 @@
 # ledger balances. Needs Docker, Node.js (npm) and deploy/local/.env (scripts/init-local-env.sh).
 # Starts the Compose stack if it is not up and healthy, and leaves it running. A stack that is already up is
 # used as it is: after a code change, rebuild it first with `scripts/build-images.sh` and
-# `docker compose ... up -d --wait`.
+# `scripts/compose.sh up -d --wait`.
 # Reports: newman/golden-path.txt (what was printed), newman/golden-path.xml (JUnit) and newman/ledger.txt
 # (the ledger check).
 # Exit status: 0 only if every assertion passed and the ledger balances.
@@ -16,7 +16,7 @@ NEWMAN="$E2E_DIR/node_modules/.bin/newman"
 BASE=http://localhost:8080
 HEALTH_TIMEOUT=120
 REPORT=newman/golden-path.txt
-compose=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+compose=(./scripts/compose.sh)
 
 command -v npm > /dev/null || { echo "npm not found: install Node.js" >&2; exit 2; }
 [[ -f deploy/local/.env ]] || { echo "deploy/local/.env not found: run scripts/init-local-env.sh" >&2; exit 2; }

@@ -9,7 +9,7 @@ run for pull requests from forks, except the SARIF upload (a fork's token is rea
 
 | Job | What it does |
 |---|---|
-| `changes` | `scripts/ci-changes.sh` runs `git diff base...head` and prints the services to build as a JSON array. A change in `common/`, the parent `pom.xml`, `.mvn/`, `.dockerignore`, `.trivyignore`, `ci.yml` or the build and scan scripts means **all six**. A change under `services/<name>/` (including its `Dockerfile` and `pom.xml`) means that service. Anything else (docs, tests) builds none. If the base is unknown (new branch, zeros, shallow history) all six are built. |
+| `changes` | `scripts/ci-changes.sh` runs `git diff base...head` and prints the services to build as a JSON array. A change in `common/`, the parent `pom.xml`, `.mvn/`, `.dockerignore`, `.trivyignore`, the base image pin file (`deploy/base-images/`), `ci.yml` or the build and scan scripts means **all six**. A change under `services/<name>/` (including its `Dockerfile` and `pom.xml`) means that service. Anything else (docs, tests) builds none. If the base is unknown (new branch, zeros, shallow history) all six are built. |
 | `trivy-db` | Downloads the Trivy vulnerability DB and the Java DB once per day and caches them (`trivy-db-<trivy version>-<date>`), so the matrix jobs restore them (`fail-on-cache-miss`) and run with `--skip-db-update`. |
 | `images` | Needs `build-test`. Matrix over the changed services: downloads the `service-jars` artifact, checks its checksums and restores the jar of the service. Then Buildx with the `docker` driver (no BuildKit image to pull, no layer cache; see "No Docker Hub pulls in CI"), base image from ECR Public, tag `ghcr.io/<owner lower-cased>/apexbank-<service>:<git-sha>`, `load: true`, `push: false`, no attestations. The image is saved as a tarball (the Docker socket is never mounted into a scanner), then: CycloneDX SBOM (artifact `sbom-<service>`, 14 days), then the scan: `--severity CRITICAL,HIGH --ignore-unfixed --exit-code 1`. SARIF goes to code scanning with category `trivy-<service>`. `security-events: write` is on this job only. |
 | `config-scan` | `scripts/ci-config-scan.sh`: Trivy `config` on all Dockerfiles (HIGH and CRITICAL fail), and `scripts/ci-check-compose.py` on `deploy/local/docker-compose.yml`. Always runs; it needs no build. |
@@ -60,50 +60,49 @@ depends on Docker Hub at all.
 | Pull | Used by | Now |
 |---|---|---|
 | `moby/buildkit:v0.35.2@sha256:806a47f6...` | `images` (Buildx `driver-opts`) | Not pulled: Buildx `driver: docker` |
-| `eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c...` | `FROM` in the six Dockerfiles (`images`, and `e2e` through Compose) | `public.ecr.aws/docker/library/eclipse-temurin:...@sha256:d8c4be3c...`, passed as `--build-arg BASE_IMAGE` |
-| `postgres:16.16-alpine3.24` | `e2e` (Compose) | `public.ecr.aws/docker/library/postgres:16.16-alpine3.24@sha256:39c81b2e...`, from `deploy/local/docker-compose.ci.yml` |
+| `eclipse-temurin:<tag>@sha256:<digest>` | `FROM` in the six Dockerfiles (`images`, and `e2e` through Compose) | The ECR Public mirror of the same tag and digest, passed as `--build-arg BASE_IMAGE` |
+| `postgres:<tag>@sha256:<digest>` | `e2e` (Compose) | The ECR Public mirror of the same tag and digest, as `POSTGRES_IMAGE` |
 
 Nothing else in CI pulls from Docker Hub: Trivy and Gitleaks come from `ghcr.io` (by digest), Newman is installed
 with npm, and the `curlimages/curl` and Redocly images are used only by local scripts (`scripts/demo/`,
-`scripts/docs-preview.sh`), which CI does not run.
+`scripts/docs-preview.sh`), which CI does not run. (The Testcontainers `postgres:` tag in the integration tests is
+pulled by `build-test`; it is a separate, tag-only reference that Dependabot does not update.)
 
-**How.** The Dockerfiles keep their Docker Hub reference as the default of `ARG BASE_IMAGE`, so a local
-`docker build` or `scripts/build-images.sh` is unchanged. CI passes the ECR Public reference in `BASE_IMAGE`. In
-`e2e`, Compose reads a second file, `deploy/local/docker-compose.ci.yml`, which replaces the postgres image and sets
-the build argument of all six services; `docker-compose.yml` itself is not changed. Both CI references are written
-once, in the `env` block of `ci.yml` (`CI_BASE_IMAGE`, `CI_POSTGRES_IMAGE`) and have no default in the override, so a
-missing value stops Compose instead of falling back to Docker Hub. `scripts/ci-check-base-images.py` (job
-`config-scan`) fails if the CI reference is not the ECR Public mirror of the same repository, with the same tag, the
-same digest as the Dockerfiles, or if the Dockerfiles do not share one default.
+**The pin file.** Both images are pinned once, by tag and digest, in `deploy/base-images/Dockerfile`. The file is never
+built: it exists because Dependabot's `docker` ecosystem understands `FROM name:tag@sha256:...` lines, and updates the
+tag and the digest together. Nothing else in the repository holds a reference or a digest.
+
+| Consumer | How it gets the reference |
+|---|---|
+| Service Dockerfiles | `ARG BASE_IMAGE` with **no default**, `FROM ${BASE_IMAGE}`: a build without the argument fails instead of using a stale image |
+| Docker Compose (local) | `BASE_IMAGE` (build argument of all six services) and `POSTGRES_IMAGE`, both `${VAR:?message}`. `scripts/compose.sh` (and so `build-images.sh`, `golden-path.sh`, `check-ledger.sh`, the demos) exports them from the pin file; a variable that is already set wins |
+| CI (`images`, `e2e`) | the step `Resolve the base images` runs `python3 -I scripts/base-images.py env --mirror >> "$GITHUB_ENV"`: the same two variables, with the ECR Public host. `e2e` uses plain `docker-compose.yml`; there is no CI override file any more |
+
+`scripts/base-images.py` accepts only references of the exact form `name:tag@sha256:<64 hex>` (so nothing but `KEY=value`
+can reach `$GITHUB_ENV`). `scripts/ci-check-base-images.py` (job `config-scan`) fails if a Dockerfile has a default or a
+different `FROM`, if Compose or `ci.yml` holds a literal reference, if a pinned digest appears in any other tracked
+file, or if the mirror reference is not the pin with only the registry host changed. With `--remote` (its own step) it
+asks ECR Public whether it serves each pinned digest.
+
+**A Dependabot bump.** Dependabot edits only `deploy/base-images/Dockerfile`. `ci-changes.sh` treats that file as a
+change for all six services, so every image is rebuilt, scanned and (on main) published from the new base, and `e2e`
+runs on it. No other file needs an edit. The one thing that can fail for a reason outside the repository is mirror lag:
+Docker Hub may serve a new digest hours before ECR Public does. The `--remote` step then fails naming the image and
+saying so; re-run the job later and do not edit the pin. Trivy still decides whether the new base is acceptable.
 
 **Trivy scans what is published.** The image is built once, from `BASE_IMAGE`; that tarball is the one that is
 scanned, SBOM'd and published (`ci-publish.sh` compares the config digest). The base reference differs only in the
 registry host, and the digest is the same, so the layers are the same.
 
 **Digest proof** (2026-12-17, `docker buildx imagetools inspect`; the manifest-list digest is what a `@sha256:`
-reference selects):
-
-| Image | Docker Hub (`docker.io/library`) | ECR Public (`public.ecr.aws/docker/library`) |
-|---|---|---|
-| `eclipse-temurin@sha256:d8c4be3c...dfd443` (our pin) | resolves, digest `d8c4be3c3bfb...cdfd443` | resolves, digest `d8c4be3c3bfb...cdfd443` |
-| `eclipse-temurin:21.0.13.1_2-jre-noble` (tag, today) | `sha256:db4cf613...05a25` | `sha256:db4cf613...05a25` |
-| `postgres:16.16-alpine3.24` (tag, today) | `sha256:39c81b2e...79ca3` | `sha256:39c81b2e...79ca3` |
-
-- **The pinned digest is on both registries**, so the mirror serves exactly the image we pinned. A digest names its
-  content, so there is nothing to trust beyond that equality.
-- **The Temurin tag has moved since we pinned it** (Docker Hub and ECR now both resolve it to `db4cf613...`, a
-  rebuild). We did not take it: the digest pin is unchanged, so the images are the same as before this task, and the
-  glibc `--only-upgrade` step stays. Update the pin deliberately, in all six Dockerfiles and in `ci.yml`.
-- **Postgres was pinned by tag only** in Compose, so there was no digest to compare. The ECR digest is the one that
-  Docker Hub serves for the same tag today; CI now pins it, which is stricter than before. A later rebuild of the
-  tag on Docker Hub does not change CI. Local Compose still follows the tag.
-
-To re-check before changing a pin:
+reference selects): the pinned temurin digest and the pinned postgres digest both resolved on Docker Hub
+(`docker.io/library`) and ECR Public (`public.ecr.aws/docker/library`) with identical digests. A digest names its
+content, so there is nothing to trust beyond that equality. Temurin's tag had moved to a rebuild since the pin was
+taken; the pin was not changed, so the glibc `--only-upgrade` step in the Dockerfiles stays until a newer tag contains
+the fix. To re-check at any time:
 
 ```bash
-for r in docker.io/library public.ecr.aws/docker/library; do
-  docker buildx imagetools inspect "$r/eclipse-temurin@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443" | grep -m1 '^Digest:'
-done
+python3 -I scripts/ci-check-base-images.py --remote    # asks ECR Public for both pinned digests
 ```
 
 **BuildKit.** `moby/buildkit` is not an Official Image: only Docker Hub serves it (not found on ECR Public, GHCR

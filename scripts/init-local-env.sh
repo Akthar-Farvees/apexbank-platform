@@ -44,5 +44,5 @@ mv "$tmp" "$env_file"
 echo "Created $env_file"
 if [[ "$force" == true ]]; then
   echo "An existing Postgres volume still has the old passwords. Recreate it with:"
-  echo "  docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down -v"
+  echo "  scripts/compose.sh down -v"
 fi

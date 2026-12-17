@@ -1,14 +1,15 @@
 # The image contains the jar that Maven built and tested; this Dockerfile does not run Maven. Package first, from
 # the repository root, then build:
 #   ./scripts/build-images.sh notification-service        (or: ./mvnw -B -q package -DskipTests, then
-#   docker build -f services/notification-service/Dockerfile -t apexbank/notification-service:local .)
+#   docker build --build-arg BASE_IMAGE=<pin> -f services/notification-service/Dockerfile -t apexbank/notification-service:local .), <pin> as explained at ARG BASE_IMAGE below
 # CI downloads the jars that the build-test job produced (scripts/ci-jars.sh). .dockerignore lets only
 # services/*/target/<service>-*.jar into the build context. Without the jar, COPY below fails: package first.
 
-# Tag and digest: the digest decides what is used, the tag tells a reader which release it is. CI passes the
-# same image from AWS ECR Public (--build-arg BASE_IMAGE, docs/ci/containers.md), so that no CI job pulls from Docker
-# Hub; the digest is the same, so it is the same image. Local builds use the default.
-ARG BASE_IMAGE=eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443
+# The base image is pinned once, in deploy/base-images/Dockerfile (tag and digest; Dependabot updates it there), and
+# is passed in as BASE_IMAGE by scripts/build-images.sh, Docker Compose and CI (docs/ci/containers.md). There is no
+# default on purpose: a build without it fails here instead of using a stale image, and a bumped pin takes effect
+# in every service without editing this file. Directly: docker build --build-arg BASE_IMAGE="$(scripts/base-images.py get temurin)" ...
+ARG BASE_IMAGE
 FROM ${BASE_IMAGE} AS layers
 WORKDIR /workspace
 COPY services/notification-service/target/notification-service-*.jar app.jar

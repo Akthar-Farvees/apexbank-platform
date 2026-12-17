@@ -1,10 +1,13 @@
 # Local environment. Run from the repository root:
-#   docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d
+#   ./scripts/compose.sh up -d
+# scripts/compose.sh is `docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env` plus the base
+# image references (BASE_IMAGE, POSTGRES_IMAGE) from deploy/base-images/Dockerfile, the only place they are pinned.
+# Running docker compose directly works when those two variables are exported (python3 -I scripts/base-images.py env).
 name: apexbank
 
 services:
   postgres:
-    image: postgres:16.16-alpine3.24
+    image: ${POSTGRES_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     # Keeps the values quoted in an error's DETAIL line, such as a NIC, out of the server log
     command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
@@ -33,6 +36,8 @@ services:
     build:
       context: ../..
       dockerfile: services/identity-service/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     # Runs as the developer's user so that it can read the mode-600 private key
     user: "${LOCAL_UID:?run scripts/init-local-env.sh}:${LOCAL_GID:?run scripts/init-local-env.sh}"
     environment:
@@ -64,6 +69,8 @@ services:
     build:
       context: ../..
       dockerfile: services/customer-service/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     environment:
       SPRING_PROFILES_ACTIVE: local
       CUSTOMER_DB_PASSWORD: ${CUSTOMER_DB_PASSWORD:?run scripts/init-local-env.sh}
@@ -88,6 +95,8 @@ services:
     build:
       context: ../..
       dockerfile: services/loan-service/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     environment:
       SPRING_PROFILES_ACTIVE: local
       LOAN_DB_PASSWORD: ${LOAN_DB_PASSWORD:?run scripts/init-local-env.sh}
@@ -117,6 +126,8 @@ services:
     build:
       context: ../..
       dockerfile: services/payment-service/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     environment:
       SPRING_PROFILES_ACTIVE: local
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?run scripts/init-local-env.sh}
@@ -144,6 +155,8 @@ services:
     build:
       context: ../..
       dockerfile: services/notification-service/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     environment:
       SPRING_PROFILES_ACTIVE: local
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?run scripts/init-local-env.sh}
@@ -168,6 +181,8 @@ services:
     build:
       context: ../..
       dockerfile: services/api-gateway/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:?run scripts/compose.sh, or export the variables of scripts/base-images.py env}
     environment:
       SPRING_PROFILES_ACTIVE: local
       IDENTITY_SERVICE_URL: ${IDENTITY_SERVICE_URL:-http://identity-service:8081}

@@ -176,11 +176,12 @@ Create `.github/workflows/ci.yml`, triggered on `pull_request` and `push` to `ma
 ### Task 2.8 — Supply chain and code-scanning hardening
 **Branch:** `ci/p2-hardening`
 
-- `.github/dependabot.yml`: Maven, Docker (each service's Dockerfile) and GitHub Actions ecosystems, weekly, grouped minor/patch updates.
-- CodeQL for Java (`github/codeql-action`, SHA-pinned), on PRs, `main` and weekly; `security-events: write` on that job only.
-- Workflow linting: actionlint from a digest-pinned image, as a CI job.
-- `CODEOWNERS` (`* @Akthar-Farvees`) and `SECURITY.md` (how to report a vulnerability).
-- `docs/ci/README.md`: the pipeline diagram (Mermaid: stages, gates, artifacts), each job's purpose, the SHA-pinning policy and why (cite the March 2026 Trivy incident), how to update a pinned action safely, and the suppression/ignore policy.
+- `.github/dependabot.yml` (refined 2026-12-17): Maven (`/`), GitHub Actions (`/`), npm (`/tests/e2e`) and Docker (`/deploy/base-images`), weekly Monday 06:00 Asia/Colombo, one minor+patch group per ecosystem, majors separate; Spring Boot minor/major, Spring Cloud and Spring Cloud AWS majors, Java and PostgreSQL majors ignored, each with a reason. Commit prefixes `deps` / `ci` with scope.
+- Base images pinned once in `deploy/base-images/Dockerfile` (never built, read by Dependabot). Service Dockerfiles use `ARG BASE_IMAGE` with no default; Compose, `scripts/build-images.sh` (via `scripts/compose.sh`) and CI derive from the pin file through `scripts/base-images.py` (CI gets the ECR Public mirror, same digest). `docker-compose.ci.yml` is removed. A Dependabot bump of a base image must pass CI with no other edit. `scripts/ci-check-base-images.py` guards it (`--remote` asks ECR Public for the digests).
+- CodeQL (`.github/workflows/codeql.yml`, advanced setup, SHA-pinned): `java-kotlin` with `build-mode: none` and `actions`, on PRs, `main` and weekly; `security-events: write` on that job only.
+- Workflow linting (changed from "actionlint from a digest-pinned image"): job `workflow-lint`: actionlint release binary checked against a SHA-256 in `scripts/ci-actionlint.sh` (no Docker Hub image), plus shellcheck over `scripts/**/*.sh`.
+- `CODEOWNERS` (`* @Akthar-Farvees` plus explicit sensitive paths) and `SECURITY.md` (private vulnerability reporting).
+- `docs/ci/README.md`: the pipeline diagram (Mermaid), a job/tool/gate/evidence table, the pinning policy and how to bump each manual pin (cite the March 2026 Trivy incident), the suppression policy, secrets, and how to handle a Dependabot PR.
 
 **Acceptance criteria**
 - [ ] Dependabot, CodeQL and actionlint active; diagram renders on GitHub

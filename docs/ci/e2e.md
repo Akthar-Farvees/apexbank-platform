@@ -103,7 +103,7 @@ Central. Details: [containers.md](containers.md).
 ```bash
 ./scripts/gen-jwt-keys.sh && ./scripts/init-local-env.sh       # once
 ./scripts/build-images.sh                                      # Maven jars, then the images
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
+scripts/compose.sh up -d --wait
 ./scripts/golden-path.sh
 python3 scripts/ci-e2e-summary.py                              # the job summary
 ./scripts/ci-check-no-secrets.sh newman                        # the upload guard

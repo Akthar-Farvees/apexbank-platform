@@ -26,11 +26,9 @@ env:
   # (docs/ci/containers.md). To update: pick a release, verify it the same way, change both parts here.
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   # No CI job pulls from Docker Hub: its anonymous limits block the runners' shared addresses (runs 49894301343 and
-  # 49894381030). The Docker Official Images come from AWS ECR Public, pinned by the same digest as the Dockerfiles
-  # and Compose use (scripts/ci-check-base-images.py checks that; docs/ci/containers.md has the proof). Used as the
-  # BASE_IMAGE build argument and by deploy/local/docker-compose.ci.yml.
-  CI_BASE_IMAGE: public.ecr.aws/docker/library/eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443
-  CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
+  # 49894381030). The base images are pinned once, in deploy/base-images/Dockerfile (Dependabot updates them there);
+  # the jobs that need them run `scripts/base-images.py env --mirror >> "$GITHUB_ENV"`, which sets BASE_IMAGE and
+  # POSTGRES_IMAGE to the AWS ECR Public mirror of the same image (same tag, same digest). Nothing is written here.
 
 # A new push to a pull request cancels its older run. Runs on main are never cancelled or queued.
 concurrency:
@@ -69,6 +67,32 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/gitleaks/gitleaks.sarif
           category: gitleaks
+
+  # Lints what runs the pipeline: the workflow files (actionlint) and the shell scripts (shellcheck). No `needs`: it
+  # is quick and tells a typo in a workflow before anything else runs. docs/ci/README.md.
+  workflow-lint:
+    name: workflow-lint
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A pinned release from GitHub, checked against a SHA-256 written in the script. It also runs shellcheck over the
+      # `run:` steps of the workflows, with the shellcheck of the runner.
+      - name: Lint the workflows (actionlint)
+        run: ./scripts/ci-actionlint.sh
+
+      # The runner image's shellcheck (its version is printed). Every tracked *.sh under scripts/, demos included.
+      - name: Lint the shell scripts (shellcheck)
+        run: |
+          shellcheck --version
+          git ls-files -z -- 'scripts/*.sh' | xargs -0 --no-run-if-empty shellcheck --external-sources
 
   build-test:
     name: build-test
@@ -320,10 +344,16 @@ jobs:
       - name: Restore the service jars
         run: ./scripts/ci-jars.sh restore "$RUNNER_TEMP/service-jars"
 
+      # The base images are pinned once, in deploy/base-images/Dockerfile. This sets BASE_IMAGE and POSTGRES_IMAGE for
+      # the steps below to the ECR Public mirror of the same tag and digest (docs/ci/containers.md). The script only
+      # prints references that match a strict pattern, so nothing but KEY=value reaches $GITHUB_ENV.
+      - name: Resolve the base images
+        run: python3 -I scripts/base-images.py env --mirror >> "$GITHUB_ENV"
+
       - name: Build the images and start the stack
         timeout-minutes: 10
         run: |
-          docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env \
+          docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
             up -d --build --wait --wait-timeout 300
 
       - name: Run the golden path
@@ -357,7 +387,7 @@ jobs:
         if: ${{ failure() }}
         run: |
           mkdir -p compose-logs
-          compose=(docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env)
+          compose=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
           "${compose[@]}" ps -a > compose-logs/ps.txt 2>&1 || true
           for service in $("${compose[@]}" config --services); do
             "${compose[@]}" logs --no-color --timestamps "$service" > "compose-logs/$service.log" 2>&1 || true
@@ -382,7 +412,7 @@ jobs:
       - name: Stop the stack and delete its volumes
         if: ${{ always() }}
         run: |
-          docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env \
+          docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
             down -v --remove-orphans
 
   # Which services need an image: a git diff against the base (scripts/ci-changes.sh). A change in common/, the
@@ -516,6 +546,12 @@ jobs:
           echo "name=ghcr.io/${OWNER,,}/apexbank-${SERVICE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
+      # The base images are pinned once, in deploy/base-images/Dockerfile. This sets BASE_IMAGE and POSTGRES_IMAGE for
+      # the steps below to the ECR Public mirror of the same tag and digest (docs/ci/containers.md). The script only
+      # prints references that match a strict pattern, so nothing but KEY=value reaches $GITHUB_ENV.
+      - name: Resolve the base images
+        run: python3 -I scripts/base-images.py env --mirror >> "$GITHUB_ENV"
+
       - name: Restore the Trivy databases
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -545,9 +581,9 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.image.outputs.created }}
-          # The same image as the Dockerfile default (same digest), from ECR Public instead of Docker Hub
+          # The pinned base image (deploy/base-images/Dockerfile), from ECR Public instead of Docker Hub
           build-args: |
-            BASE_IMAGE=${{ env.CI_BASE_IMAGE }}
+            BASE_IMAGE=${{ env.BASE_IMAGE }}
           load: true
           push: false
           provenance: false
@@ -660,9 +696,14 @@ jobs:
       - name: Scan the Dockerfiles and the Compose file
         run: ./scripts/ci-config-scan.sh
 
-      # The CI base images (ECR Public) must stay the same images as the ones pinned in the Dockerfiles and Compose
-      - name: Check that the CI base images match the pinned ones
+      # Every consumer must take the base images from the pin file, and hold no copy of them
+      - name: Check that the base images come from the pin file
         run: python3 -I scripts/ci-check-base-images.py
+
+      # A pull request that bumps a pin (Dependabot's) needs the ECR Public mirror to hold the new digest as well.
+      # If the mirror lags behind Docker Hub, this fails with that explanation: re-run the job later, edit nothing.
+      - name: Check that ECR Public serves the pinned digests
+        run: python3 -I scripts/ci-check-base-images.py --remote
 
   # Pushes the images that the images job scanned to GHCR, signs them and attaches their SBOMs (docs/ci/publish.md).
   # Only on main, and only when every gate passed. When no service changed, the images job is skipped and there is

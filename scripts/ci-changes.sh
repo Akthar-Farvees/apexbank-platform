@@ -8,7 +8,8 @@
 #     services=["identity-service",...]   JSON array, for a matrix
 #     any=true|false
 #
-# All services: a change to common/, the parent pom.xml, .mvn/, .dockerignore, .trivyignore, this script, the
+# All services: a change to common/, the parent pom.xml, .mvn/, .dockerignore, .trivyignore, the base image pin file
+# (deploy/base-images/, which Dependabot updates), this script, the
 # scan scripts or the workflow, or any case where the base is unknown (new branch, scheduled run, shallow clone).
 # One service: a change under services/<name>/ (which includes its Dockerfile and pom.xml).
 set -euo pipefail
@@ -41,7 +42,7 @@ else
   declare -A hit=()
   for file in "${files[@]}"; do
     case $file in
-      common/* | pom.xml | .mvn/* | .dockerignore | .trivyignore | .github/workflows/ci.yml | scripts/ci-changes.sh | scripts/ci-trivy.sh | scripts/ci-jars.sh)
+      common/* | pom.xml | .mvn/* | .dockerignore | .trivyignore | deploy/base-images/* | scripts/base-images.py | .github/workflows/ci.yml | scripts/ci-changes.sh | scripts/ci-trivy.sh | scripts/ci-jars.sh)
         everything=true
         ;;
       services/*/*)

@@ -1,0 +1,64 @@
+name: CodeQL
+
+# GitHub code scanning with CodeQL, advanced setup (docs/ci/README.md). Two analyses: the Java and Kotlin code, and
+# the workflow files themselves (injection and permission problems in GitHub Actions). Results go to the Security tab.
+# Rules for this file are the pipeline's: actions pinned to a full commit SHA, least-privilege permissions, a timeout
+# on every job, and never pull_request_target.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Weekly, because new CodeQL queries find old problems. Tuesday 03:41 UTC is Monday evening in the US Pacific time
+  # zone, outside GitHub's busiest hours (06:00 to 09:00 PT), and not on the hour.
+  schedule:
+    - cron: '41 3 * * 2'
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older analysis. Runs on main and the weekly run are never cancelled.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Upload the results to code scanning
+      security-events: write
+      # CodeQL reads the workflow run it belongs to
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # build-mode none reads the source without building it. A build would run Maven, which downloads from
+          # Maven Central, and Central answers 429 when many runners share its addresses (docs/ci/README.md). The
+          # price: without a build CodeQL resolves types less completely, so it can miss a flow that goes through
+          # generated code or a dependency's types. The tests, Sonar and Dependency-Check cover part of that.
+          - language: java-kotlin
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # init and analyze are pinned to the same SHA, as the upload-sarif steps in ci.yml are
+      - name: Initialise CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Analyse
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
