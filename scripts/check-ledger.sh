@@ -6,7 +6,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-compose=(docker compose -f "$root/deploy/local/docker-compose.yml" --env-file "$root/deploy/local/.env")
+compose=("$root/scripts/compose.sh")
 
 query="
 SELECT t.id,

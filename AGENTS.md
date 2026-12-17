@@ -396,7 +396,7 @@ Framework-light shared code used by the five servlet services:
 
 ### 9.1 Dockerfile (one per service, build context = repo root)
 - **No Maven in the image build** (changed 2026-12-16, approved by the human): the image contains the jar that Maven built and tested, so a run of tests and the image it ships cannot differ, and image builds do not download from Maven Central. Package first with `./mvnw -B -q package -DskipTests` (or `scripts/build-images.sh`, which does both steps). In CI the `build-test` job uploads the tested jars (`service-jars` artifact, with SHA-256 sums) and the `images` and `e2e` jobs download them.
-- Stage 1: `eclipse-temurin:21.x-jre` (pinned tag and digest) — copy `services/<name>/target/<name>-*.jar` and extract its layers (`java -Djarmode=tools -jar app.jar extract --layers`). `.dockerignore` lets only those jars in from `target/`.
+- Stage 1: `eclipse-temurin:21.x-jre`, pinned (tag and digest) once in `deploy/base-images/Dockerfile` and passed as `ARG BASE_IMAGE` (no default) by `scripts/compose.sh`, `scripts/build-images.sh` and CI (changed 2026-12-17 so Dependabot can update it) — copy `services/<name>/target/<name>-*.jar` and extract its layers (`java -Djarmode=tools -jar app.jar extract --layers`). `.dockerignore` lets only those jars in from `target/`.
 - Stage 2: the same pinned base — create user `app` (UID 10001), copy the layers (least frequently changed first), `USER app`, `EXPOSE <port>`, set `JAVA_TOOL_OPTIONS`, `ENTRYPOINT ["java", ...]`.
 - Build: `scripts/build-images.sh [service...]`, or after packaging `docker build -f services/<name>/Dockerfile -t apexbank/<name>:local .`
 - Multi-architecture readiness (amd64 + arm64) — no architecture-specific binaries.
@@ -413,10 +413,10 @@ Framework-light shared code used by the five servlet services:
 ./scripts/init-local-env.sh                     # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                                # build + all tests
 ./scripts/build-images.sh                       # jars (Maven), then the six images built from them
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
+./scripts/compose.sh up -d --wait               # docker compose + the base image pins
 ./scripts/golden-path.sh                        # Newman E2E against http://localhost:8080
 ./scripts/check-ledger.sh                       # every ledger transaction balances
-docker compose -f deploy/local/docker-compose.yml down -v
+./scripts/compose.sh down -v
 ```
 
 ---

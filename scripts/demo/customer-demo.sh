@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-C=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+C=(./scripts/compose.sh)
 ./scripts/build-images.sh   # Maven jars, then the Docker images (the Dockerfiles do not run Maven)
 "${C[@]}" up -d --wait
 "${C[@]}" restart api-gateway && "${C[@]}" up -d --wait   # clears the in-memory rate limits
@@ -31,27 +31,27 @@ RUN=$(date +%s)          # NICs are new on every run: a NIC can be verified only
 NIC_A="20$RUN"
 NIC_B="19$RUN"
 
-call "$A" -X PUT -d '{"fullName":"Nimal Perera","phone":"+94771234567","nic":"'$NIC_A'","address":"12 Temple Road, Nugegoda"}' $ME
+call "$A" -X PUT -d '{"fullName":"Nimal Perera","phone":"+94771234567","nic":"'"$NIC_A"'","address":"12 Temple Road, Nugegoda"}' $ME
 call "$A" $ME
-call "$A" -d '{"documentType":"NIC","documentNumber":"'$NIC_A'"}' $ME/kyc          # VERIFIED
+call "$A" -d '{"documentType":"NIC","documentNumber":"'"$NIC_A"'"}' $ME/kyc          # VERIFIED
 
-call "$B" -d '{"documentType":"NIC","documentNumber":"'$NIC_B'"}' $ME/kyc        # 404, no profile yet
-call "$B" -X PUT -d '{"fullName":"Kamala Silva","phone":"+94777654321","nic":"'$NIC_B'","address":"5 Lake Road, Kandy"}' $ME
-call "$B" -d '{"documentType":"NIC","documentNumber":"'18$RUN'"}' $ME/kyc            # REJECTED, mismatch
+call "$B" -d '{"documentType":"NIC","documentNumber":"'"$NIC_B"'"}' $ME/kyc        # 404, no profile yet
+call "$B" -X PUT -d '{"fullName":"Kamala Silva","phone":"+94777654321","nic":"'"$NIC_B"'","address":"5 Lake Road, Kandy"}' $ME
+call "$B" -d '{"documentType":"NIC","documentNumber":"'"18$RUN"'"}' "$ME/kyc"            # REJECTED, mismatch
 
 # B takes A's NIC: REJECTED, with nothing to say that someone else holds it
-call "$B" -X PUT -d '{"fullName":"Kamala Silva","phone":"+94777654321","nic":"'$NIC_A'","address":"5 Lake Road, Kandy"}' $ME
-call "$B" -d '{"documentType":"NIC","documentNumber":"'$NIC_A'"}' $ME/kyc
+call "$B" -X PUT -d '{"fullName":"Kamala Silva","phone":"+94777654321","nic":"'"$NIC_A"'","address":"5 Lake Road, Kandy"}' $ME
+call "$B" -d '{"documentType":"NIC","documentNumber":"'"$NIC_A"'"}' $ME/kyc
 
 # the internal endpoint: not routed by the gateway, so call it from inside the Compose network
 A_ID=$(call "$A" $ME | field customerId)
 internal() {
   docker run --rm --network apexbank_default curlimages/curl:8.24.0 -sS -w '  -> %{http_code}\n' \
-    -H "Authorization: Bearer $1" http://customer-service:8082/internal/v1/customers/$A_ID
+    -H "Authorization: Bearer $1" http://customer-service:8082/internal/v1/customers/"$A_ID"
 }
 internal "$A"    # 200
 internal "$B"    # 403
-curl -sS -o /dev/null -w 'through the gateway -> %{http_code}\n' -H "Authorization: Bearer $A" $BASE/internal/v1/customers/$A_ID
+curl -sS -o /dev/null -w 'through the gateway -> %{http_code}\n' -H "Authorization: Bearer $A" $BASE/internal/v1/customers/"$A_ID"
 
 # grep -c exits 1 when it counts nothing, which is the good case here
 echo "full NIC or phone numbers in the logs: $("${C[@]}" logs customer-service api-gateway | grep -cE "$NIC_A|$NIC_B|94771234567|94777654321" || true)"

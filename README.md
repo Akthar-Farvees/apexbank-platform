@@ -41,14 +41,14 @@ git clone git@github.com:Akthar-Farvees/apexbank-platform.git && cd apexbank-pla
 ./scripts/init-local-env.sh      # once: creates deploy/local/.env with random secrets
 ./mvnw -B verify                 # build and all tests (needs Docker, for Testcontainers)
 ./scripts/build-images.sh        # the jars (Maven), then the six Docker images built from them
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env up -d --wait
+scripts/compose.sh up -d --wait
 ./scripts/golden-path.sh         # end-to-end test through the gateway, then the ledger check
 ```
 
 `./scripts/check-ledger.sh` checks on its own that every ledger transaction balances. To stop:
 
 ```bash
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env down   # add -v to delete the data
+scripts/compose.sh down   # add -v to delete the data
 ```
 
 ## API reference

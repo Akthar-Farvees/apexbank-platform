@@ -1,0 +1,13 @@
+# Code owners. One owner for everything; the explicit lines below document what is security-sensitive, so that a
+# future second owner or a rule that requires code owner review knows where to look.
+* @Akthar-Farvees
+
+# The pipeline and its settings: workflows, Dependabot, CodeQL, the pull request template
+/.github/ @Akthar-Farvees
+# The scripts that the pipeline trusts (downloads with pinned checksums, scanners, publishing)
+/scripts/ci-* @Akthar-Farvees
+/scripts/base-images.py @Akthar-Farvees
+# Local and CI runtime: Compose, the base image pin file
+/deploy/ @Akthar-Farvees
+# The API contracts: a change needs approval (AGENTS.md Section 7.2)
+/contracts/ @Akthar-Farvees

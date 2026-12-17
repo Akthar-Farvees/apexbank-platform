@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-C=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+C=(./scripts/compose.sh)
 BASE=http://localhost:8080
 PASSWORD="Demo-1-$(openssl rand -hex 12)"   # throwaway accounts, new on every run
 JSON='Content-Type: application/json'

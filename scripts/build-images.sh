@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/build-images.sh [service...]
 # Builds the Spring Boot jars with Maven (tests skipped: `./mvnw -B -q package -DskipTests` is for the image, run
-# `./mvnw -B verify` to test), then builds the Compose images from them: `docker compose build`. The Dockerfiles do not
+# `./mvnw -B verify` to test), then builds the Compose images from them: `scripts/compose.sh build`. The Dockerfiles do not
 # run Maven; they copy services/<service>/target/<service>-*.jar. With no argument all six services are built.
 # Needs deploy/local/.env (scripts/init-local-env.sh), because Compose reads it. Run from anywhere.
 set -euo pipefail
@@ -30,4 +30,5 @@ for service in "${services[@]}"; do
   fi
 done
 
-docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env build "${services[@]}"
+# The base image is the one in deploy/base-images/Dockerfile (scripts/compose.sh passes it as BASE_IMAGE)
+./scripts/compose.sh build "${services[@]}"

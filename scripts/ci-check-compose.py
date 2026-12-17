@@ -36,6 +36,10 @@ for name, svc in compose.get("services", {}).items():
         if source.rstrip("/").endswith("docker.sock") or source in ("/", "/etc", "/proc", "/sys"):
             fail(name, "COMPOSE-005 CRITICAL", f"mounts {source}")
     image = svc.get("image", "")
+    # The postgres image is pinned once, in deploy/base-images/Dockerfile; scripts/ci-check-base-images.py checks that
+    # Compose takes it from POSTGRES_IMAGE (no default) and that the pin has a tag and a digest.
+    if re.fullmatch(r"\$\{POSTGRES_IMAGE:\?[^}]+\}", image):
+        image = ""
     if image and not re.search(r"[:@]", image.rsplit("/", 1)[-1]) or image.endswith(":latest"):
         fail(name, "COMPOSE-006 HIGH", f"image '{image}' has no tag or uses latest")
     for port in svc.get("ports") or []:

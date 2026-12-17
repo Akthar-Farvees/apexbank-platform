@@ -1,0 +1,94 @@
+# Dependabot version updates. Weekly, Monday 06:00 Sri Lanka time. Minor and patch updates of one ecosystem arrive
+# as ONE pull request; a major update is always its own pull request. Every pull request runs the full CI
+# (docs/ci/README.md, "Handling a Dependabot PR"). Security updates are separate (a repository setting) and are not
+# held back by the ignore rules below.
+version: 2
+
+updates:
+  # Maven: the parent POM's properties (Spring Boot, Spring Cloud, Testcontainers, ...) and plugins
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Colombo
+    open-pull-requests-limit: 5
+    groups:
+      maven-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+      include: scope
+    ignore:
+      # Stay on Spring Boot 4.1.x: Spring Cloud AWS has no GA release for Boot 4.2 and Phase 3 needs it for Secrets
+      # Manager (AGENTS.md Section 4, "Why not 4.2"). Patch releases of 4.1.x still arrive. Remove these two rules
+      # when the project moves to a newer Boot line, deliberately and in its own pull request.
+      - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # The release trains follow Boot's major line, so their majors are held back with it (Spring Cloud uses
+      # calendar versions: 2025.x -> 2026.x counts as a major). Minor and patch updates of the train still arrive.
+      - dependency-name: "org.springframework.cloud:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "io.awspring.cloud:*"
+        update-types: ["version-update:semver-major"]
+
+  # GitHub Actions: every action is pinned to a commit SHA with a version comment; Dependabot updates both together
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Colombo
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: ci
+      include: scope
+
+  # Newman, the E2E runner (tests/e2e/package.json). The nested "overrides" there are not updated by Dependabot: they
+  # are security pins that are reviewed by hand (docs/ci/README.md). No ignore rule for @faker-js/faker: it is not a
+  # direct dependency (Newman pulls it in through postman-collection), and Dependabot version updates only touch direct
+  # dependencies, so it can never be proposed here.
+  - package-ecosystem: npm
+    directory: /tests/e2e
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Colombo
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+      include: scope
+
+  # The base images. The pin file is never built: it only holds the FROM lines that Dependabot can read
+  # (deploy/base-images/Dockerfile). Everything else derives from it, so a pull request that changes this file needs
+  # no other edit (docs/ci/containers.md). The service Dockerfiles take FROM ${BASE_IMAGE} and are not scanned here.
+  - package-ecosystem: docker
+    directory: /deploy/base-images
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Colombo
+    open-pull-requests-limit: 5
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+      include: scope
+    ignore:
+      # Stay on Java 21 (LTS; AGENTS.md Section 4). A new Java major is a project decision, not a bump.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+      # Stay on PostgreSQL 16 (AGENTS.md Section 4, and what RDS will run in Phase 3). A major upgrade needs a migration.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
