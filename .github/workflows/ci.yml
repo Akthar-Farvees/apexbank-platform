@@ -25,6 +25,12 @@ env:
   # GHSA-69fq-xp46-6x23). v0.77.0 was published on 2026-12-01 and its signature was verified with cosign
   # (docs/ci/containers.md). To update: pick a release, verify it the same way, change both parts here.
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  # No CI job pulls from Docker Hub: its anonymous limits block the runners' shared addresses (runs 49894301343 and
+  # 49894381030). The Docker Official Images come from AWS ECR Public, pinned by the same digest as the Dockerfiles
+  # and Compose use (scripts/ci-check-base-images.py checks that; docs/ci/containers.md has the proof). Used as the
+  # BASE_IMAGE build argument and by deploy/local/docker-compose.ci.yml.
+  CI_BASE_IMAGE: public.ecr.aws/docker/library/eclipse-temurin:21.0.13.1_2-jre-noble@sha256:d8c4be3c3bfbb003cf84ce7ad32dd73533cee8f21bd8a0a1f9a38eaddcdfd443
+  CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
 
 # A new push to a pull request cancels its older run. Runs on main are never cancelled or queued.
 concurrency:
@@ -317,7 +323,7 @@ jobs:
       - name: Build the images and start the stack
         timeout-minutes: 10
         run: |
-          docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
+          docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env \
             up -d --build --wait --wait-timeout 300
 
       - name: Run the golden path
@@ -351,7 +357,7 @@ jobs:
         if: ${{ failure() }}
         run: |
           mkdir -p compose-logs
-          compose=(docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env)
+          compose=(docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env)
           "${compose[@]}" ps -a > compose-logs/ps.txt 2>&1 || true
           for service in $("${compose[@]}" config --services); do
             "${compose[@]}" logs --no-color --timestamps "$service" > "compose-logs/$service.log" 2>&1 || true
@@ -376,7 +382,7 @@ jobs:
       - name: Stop the stack and delete its volumes
         if: ${{ always() }}
         run: |
-          docker compose -f deploy/local/docker-compose.yml --env-file deploy/local/.env \
+          docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env \
             down -v --remove-orphans
 
   # Which services need an image: a git diff against the base (scripts/ci-changes.sh). A change in common/, the
@@ -517,11 +523,13 @@ jobs:
           key: ${{ needs.trivy-db.outputs.key }}
           fail-on-cache-miss: true
 
-      # The BuildKit image is pinned by digest, so that no floating Docker Hub tag decides what builds the images.
+      # The docker driver builds with the BuildKit inside the runner's Docker engine, so no BuildKit image is pulled
+      # (moby/buildkit exists only on Docker Hub, and only there). The price: this driver cannot use the GitHub
+      # Actions layer cache, so the base image and the glibc layer are rebuilt in every run (docs/ci/containers.md).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          driver: docker
 
       # No push, no attestations (a loaded image must be a single manifest), never the latest tag.
       - name: Build the image
@@ -537,14 +545,13 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.image.outputs.created }}
+          # The same image as the Dockerfile default (same digest), from ECR Public instead of Docker Hub
+          build-args: |
+            BASE_IMAGE=${{ env.CI_BASE_IMAGE }}
           load: true
           push: false
           provenance: false
           sbom: false
-          cache-from: type=gha,scope=image-${{ matrix.service }}
-          # min: only the layers of the final image. The jar layers differ in every build; the base and the glibc
-          # upgrade layers are what a later run can reuse.
-          cache-to: type=gha,mode=min,scope=image-${{ matrix.service }}
 
       # Trivy reads a tarball, so that the Docker socket is never mounted into a scanner container.
       - name: Export the image
@@ -652,6 +659,10 @@ jobs:
 
       - name: Scan the Dockerfiles and the Compose file
         run: ./scripts/ci-config-scan.sh
+
+      # The CI base images (ECR Public) must stay the same images as the ones pinned in the Dockerfiles and Compose
+      - name: Check that the CI base images match the pinned ones
+        run: python3 -I scripts/ci-check-base-images.py
 
   # Pushes the images that the images job scanned to GHCR, signs them and attaches their SBOMs (docs/ci/publish.md).
   # Only on main, and only when every gate passed. When no service changed, the images job is skipped and there is

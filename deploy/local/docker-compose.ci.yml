@@ -1,0 +1,28 @@
+# CI only. Adds to docker-compose.yml, so that no CI job pulls from Docker Hub (docs/ci/containers.md):
+#   docker compose -f deploy/local/docker-compose.yml -f deploy/local/docker-compose.ci.yml --env-file deploy/local/.env ...
+# Both values are set once, in the env block of .github/workflows/ci.yml, and have no default here: a missing one
+# stops Compose instead of falling back to Docker Hub. Local development does not use this file.
+x-base-image: &base-image
+  BASE_IMAGE: ${CI_BASE_IMAGE:?set CI_BASE_IMAGE (see ci.yml)}
+
+services:
+  postgres:
+    image: ${CI_POSTGRES_IMAGE:?set CI_POSTGRES_IMAGE (see ci.yml)}
+  identity-service:
+    build:
+      args: *base-image
+  customer-service:
+    build:
+      args: *base-image
+  loan-service:
+    build:
+      args: *base-image
+  payment-service:
+    build:
+      args: *base-image
+  notification-service:
+    build:
+      args: *base-image
+  api-gateway:
+    build:
+      args: *base-image
