@@ -16,6 +16,12 @@
     <name>notification-service</name>
 
     <dependencies>
+        <!-- PROOF ONLY (Task 2.9): known-vulnerable library, CVE-2015-7501 (CVSS 9.8). Never merge. -->
+        <dependency>
+            <groupId>commons-collections</groupId>
+            <artifactId>commons-collections</artifactId>
+            <version>3.2.1</version>
+        </dependency>
         <dependency>
             <groupId>lk.apexbank</groupId>
             <artifactId>common</artifactId>
