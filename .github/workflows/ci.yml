@@ -63,7 +63,7 @@ jobs:
       # Also after a failed scan, so findings reach the Security tab. An incomplete scan leaves no report.
       - name: Upload SARIF to code scanning
         if: ${{ !cancelled() && steps.scan.outputs.report == 'true' }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/gitleaks/gitleaks.sarif
           category: gitleaks
@@ -297,7 +297,7 @@ jobs:
 
       - name: Upload SARIF to code scanning
         if: ${{ !cancelled() && hashFiles('target/dependency-check-report.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: target/dependency-check-report.sarif
           category: dependency-check
@@ -641,7 +641,7 @@ jobs:
       # A pull request from a fork has a read-only token, so it cannot upload; its job log has the findings.
       - name: Upload SARIF to code scanning
         if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true && steps.reports.outputs.trivy == 'true' }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/trivy-out/trivy.sarif
           category: trivy-${{ matrix.service }}
