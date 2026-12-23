@@ -144,6 +144,8 @@ It is permanent, not a workaround to remove later. The Trivy gate (`--severity C
 stays and still decides whether an image is acceptable, and Dependabot still moves the base image pin. The cost: an
 image built on another day can contain different package versions, even from the same pin and the same jar.
 
+Library findings follow the same rule (PR #36): CVE-2026-118028 (CRITICAL) in `tomcat-embed-core` 11.0.27, which Spring Boot 4.1.3 manages, failed the five servlet images (not api-gateway, which has no Tomcat). Fixed by bumping Spring Boot to 4.1.4 (manages Tomcat 11.0.30; 11.0.28 was never released), with no BOM override needed.
+
 ## Maven Central rate limiting (HTTP 429)
 
 Run 49761821494 failed three jobs with `429 Too Many Requests` from Maven Central: `dependency-check` (the plugin
