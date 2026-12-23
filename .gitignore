@@ -41,3 +41,9 @@ docs-preview/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Terraform (.terraform.lock.hcl is committed on purpose)
+.terraform/
+*.tfstate*
+*.tfplan
+crash.log

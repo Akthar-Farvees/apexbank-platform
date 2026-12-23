@@ -62,7 +62,7 @@ Every choice below is serverless or managed, so the team spends its time on the 
 | Dependency and image security | OWASP Dependency-Check, Trivy, Gitleaks, Amazon Inspector | Known-CVE checks on libraries and images; secret scanning on every push |
 | Observability | AWS Distro for OpenTelemetry (ADOT) Java agent, CloudWatch Application Signals, X-Ray, Container Insights | Codeless tracing plus JVM heap, GC and thread metrics |
 | Load testing | k6 | Scriptable 3,000% spike test, runnable from a laptop or a workflow |
-| Region | ap-south-1 (Mumbai) primary, ap-southeast-1 (Singapore) for DR | Lowest latency to Sri Lanka; both have three Availability Zones |
+| Region | ap-southeast-2 (Sydney); a second region for DR is design only | AWS-assigned for our account type |
 
 **Brief and rubric terms mapped to AWS** (put this table in the report so markers see each requirement met)
 
@@ -188,7 +188,7 @@ The payment path (gateway, identity, payment) is the hot path during salary days
 
 **Build – infrastructure as code (Terraform, in `infra/`)**
 
-1. Modules for: VPC across three Availability Zones (public subnets for the ALB, private subnets for tasks, isolated subnets for the database), Application Load Balancer, ECS cluster, ECR repositories (scan on push, immutable tags), RDS for PostgreSQL, KMS keys, Secrets Manager secrets, CloudWatch log groups, one IAM task role per service plus a shared task execution role, and one ECS service per app.
+1. Modules for: VPC across three Availability Zones (public subnets for the ALB, private subnets for tasks, isolated subnets for the database), Application Load Balancer, ECS cluster, RDS for PostgreSQL, KMS keys, Secrets Manager secrets, CloudWatch log groups, one IAM task role per service plus a shared task execution role, and one ECS service per app.
 2. The VPC and subnet layout is built here, not later: moving running services into different subnets means recreating them.
 3. Exposure: only the ALB is internet-facing and forwards only to `api-gateway`. All other services run in private subnets with no public IP and are reached through ECS Service Connect.
 4. Health checks: ALB target group health check and ECS container health checks on the Actuator endpoints from Phase 1.
@@ -218,9 +218,9 @@ Minimum 2 on the payment path keeps one task in each of two AZs and avoids cold 
 **Build – CD workflow (`cd.yml`)**
 
 1. GitHub authenticates to AWS with OpenID Connect: an IAM role trusts only this repository (and, for production, only the `prod` environment). No AWS access keys are stored in GitHub.
-2. Two roles: the infra role (Terraform apply on this project's resources) and the app deploy role (push to ECR, update ECS services, `iam:PassRole` for the task roles only).
+2. Two roles: the infra role (Terraform apply on this project's resources) and the app deploy role (update ECS services, `iam:PassRole` for the task roles only).
 3. On pull requests touching `infra/`: run `terraform fmt`, `terraform validate`, Trivy config scan and `terraform plan`, and post the plan as a PR comment.
-4. On merge to `main`, after CI passes: push the scanned images to ECR, register new task definitions, and deploy with ECS built-in blue/green: the new (green) tasks start beside the old ones, Newman runs the smoke test against the ALB test listener, then traffic shifts. The deployment circuit breaker and a CloudWatch alarm on 5xx errors roll back automatically.
+4. On merge to `main`, after CI passes: register new task definitions and deploy; ECS pulls the public GHCR images; rolling deploy with circuit-breaker rollback.
 5. Production promotion uses a GitHub Environment with required reviewers, giving an auditable manual approval gate.
 
 **Exit criteria**
@@ -231,7 +231,7 @@ Minimum 2 on the payment path keeps one task in each of two AZs and avoids cold 
 - [ ] Removing a service's `GetSecretValue` permission makes that service fail to start (proves secrets really come from Secrets Manager)
 - [ ] A deliberately broken build never receives production traffic
 
-**Evidence to capture:** Terraform files and plan output, VPC and ECS console views, Secrets Manager list (names only) and the task role policies, application properties showing no credentials, CD run with approval gate, blue/green deployment history.
+**Evidence to capture:** Terraform files and plan output, VPC and ECS console views, Secrets Manager list (names only) and the task role policies, application properties showing no credentials, CD run with approval gate, rolling deployment history.
 
 **Rubric criteria advanced:** 1 (ECS Fargate with explicit scaling parameters), 2 (automated AWS deployment), 3 (Secrets Manager, IAM task roles, KMS).
 
