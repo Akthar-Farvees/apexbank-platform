@@ -17,11 +17,11 @@ RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 
 # The runtime image: the same pinned base as above.
 FROM ${BASE_IMAGE}
-# glibc 2.39-0ubuntu8.12 in this base has a HIGH vulnerability (Trivy, fixed in 8.13). Remove this line when
-# a newer eclipse-temurin tag contains 8.13 or later. Only these three packages are upgraded; the apt lists are
-# deleted again, and no tool is added.
+# OS packages are patched at build time: every Ubuntu security fix available when the image is built is applied in
+# this one layer (docs/ci/containers.md). The apt lists are deleted again and no tool is added. The Trivy gate still
+# decides whether the result is acceptable, and Dependabot still moves the base image pin.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin locales \
+ && apt-get -y upgrade --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app

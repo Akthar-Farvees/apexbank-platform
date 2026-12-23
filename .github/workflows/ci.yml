@@ -561,7 +561,8 @@ jobs:
 
       # The docker driver builds with the BuildKit inside the runner's Docker engine, so no BuildKit image is pulled
       # (moby/buildkit exists only on Docker Hub, and only there). The price: this driver cannot use the GitHub
-      # Actions layer cache, so the base image and the glibc layer are rebuilt in every run (docs/ci/containers.md).
+      # Actions layer cache, so the base image and the OS-patch layer (apt-get upgrade) are rebuilt in every run
+      # (docs/ci/containers.md).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:

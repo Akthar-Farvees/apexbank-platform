@@ -98,8 +98,8 @@ registry host, and the digest is the same, so the layers are the same.
 reference selects): the pinned temurin digest and the pinned postgres digest both resolved on Docker Hub
 (`docker.io/library`) and ECR Public (`public.ecr.aws/docker/library`) with identical digests. A digest names its
 content, so there is nothing to trust beyond that equality. Temurin's tag had moved to a rebuild since the pin was
-taken; the pin was not changed, so the glibc `--only-upgrade` step in the Dockerfiles stays until a newer tag contains
-the fix. To re-check at any time:
+taken; the pin was not changed. The Dockerfiles patch OS packages at build time (see "Base image findings"), so a fix
+does not wait for a newer tag. To re-check at any time:
 
 ```bash
 python3 -I scripts/ci-check-base-images.py --remote    # asks ECR Public for both pinned digests
@@ -128,12 +128,23 @@ the comment lines directly above it, and an expiry at most 90 days away. `script
 .trivyignore` (run in `images` and `config-scan`) fails on a missing justification, a malformed or past date, or a
 date more than 90 days out. Trivy itself stops ignoring an id after its date.
 
-## Base image finding (fixed in this task)
+## Base image findings: OS packages are patched at build time
 
-The six images ran `eclipse-temurin:21.0.13.1_2-jre-noble`, the newest `21` JRE-noble tag (2026-12-04), with glibc
-`2.39-0ubuntu8.12`: HIGH CVE (`libc6`, `libc-bin`, `locales`), fixed in `2.39-0ubuntu8.13`. No newer tag existed, so
-the runtime stage pins the tag with its digest and runs `apt-get install --only-upgrade libc6 libc-bin locales`
-(lists deleted afterwards). Remove that line once a newer Temurin tag ships `8.13` or later.
+The Temurin base image is rebuilt only when Temurin publishes, so it can ship Ubuntu packages that already have a
+fix. Two findings showed this: glibc `2.39-0ubuntu8.12` (HIGH, fixed in `8.13`; 2026-12-04) and CVE-2026-150246
+(HIGH) in `login` and `passwd` `1:4.13+dfsg1-4ubuntu3.2` (2026-12-23), which the newer Temurin base in Dependabot
+PR #33 still contained. Instead of listing packages one by one, the runtime stage of every Dockerfile runs one layer:
+
+```
+apt-get update && apt-get -y upgrade --no-install-recommends && rm -rf /var/lib/apt/lists/*
+```
+
+This applies every Ubuntu security fix available at build time and deletes the apt lists again; no tool is added.
+It is permanent, not a workaround to remove later. The Trivy gate (`--severity CRITICAL,HIGH --ignore-unfixed`)
+stays and still decides whether an image is acceptable, and Dependabot still moves the base image pin. The cost: an
+image built on another day can contain different package versions, even from the same pin and the same jar.
+
+Library findings follow the same rule (PR #36): CVE-2026-118028 (CRITICAL) in `tomcat-embed-core` 11.0.27, which Spring Boot 4.1.3 manages, failed the five servlet images (not api-gateway, which has no Tomcat). Fixed by bumping Spring Boot to 4.1.4 (manages Tomcat 11.0.30; 11.0.28 was never released), with no BOM override needed.
 
 ## Maven Central rate limiting (HTTP 429)
 
@@ -179,7 +190,7 @@ artifact.
    `scripts/ci-jars.sh restore`, which checks `SHA256SUMS`, deletes any older jar of the service, copies the jar to
    `services/<service>/target/` and checks the sum again.
 3. The Dockerfile has no Maven stage. Stage 1 is the same digest-pinned Temurin JRE as the runtime; it copies the jar
-   and runs `java -Djarmode=tools -jar app.jar extract --layers`. Stage 2 is the runtime as before (glibc upgrade,
+   and runs `java -Djarmode=tools -jar app.jar extract --layers`. Stage 2 is the runtime as before (OS package upgrade,
    user `app` 10001, one layer per group, `JAVA_TOOL_OPTIONS`).
 4. `.dockerignore` lets only `services/*/target/*-*.jar` in from `target/` (the `.jar.original` files, classes and
    reports stay out). A directory excluded and then partly re-included works with BuildKit; the context was listed
@@ -194,8 +205,8 @@ Measured on a developer machine with a slow, lossy connection to Maven Central a
 | | Old (Maven in the Dockerfile) | New (jar from `package`) |
 |---|---|---|
 | Maven, `clean package -DskipTests`, all modules, `~/.m2` warm | inside every image build | 9 s, once |
-| Image build, all six, layers for the glibc upgrade cached | not measured (see below) | 9 s in total (1 to 2 s each) |
-| Image build with no cache at all | 2 of 6 finished: identity 561 s, customer 479 s. 4 of 6 failed after 220 to 854 s | about 288 s each, nearly all of it the `apt-get` glibc step (the same step as before) |
+| Image build, all six, layers for the apt step cached | not measured (see below) | 9 s in total (1 to 2 s each) |
+| Image build with no cache at all | 2 of 6 finished: identity 561 s, customer 479 s. 4 of 6 failed after 220 to 854 s | about 288 s each, nearly all of it the `apt-get` step (then a glibc-only upgrade, now a full upgrade) |
 | One image, only the Maven stage invalidated | api-gateway still running after 16 minutes, stopped; a logged re-run of notification-service failed with `Could not transfer ... org.eclipse.sisu.inject ... from central: Read timed out` | 1 to 2 s |
 
 The no-cache rows include the `apt-get` step, which is in both versions, so the saving per image is the Maven part:
@@ -224,7 +235,7 @@ What this buys and what it costs:
 
 - The runner's Docker and BuildKit are first-party but not signature-verified or pinned here: the `docker` driver
   uses the version that the runner image ships.
-- The `apt-get --only-upgrade` step makes the image depend on the Ubuntu archive at build time.
+- The `apt-get upgrade` step makes the image depend on the Ubuntu archive at build time.
 - The ECR Public mirror and ECR Public's own rate limits are an availability dependency too, but every pull is by
   digest, so a wrong or tampered image cannot be used.
 - `build-test` is a single point: when it fails, no image is built or scanned for that run.

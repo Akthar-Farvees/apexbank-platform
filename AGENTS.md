@@ -75,7 +75,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Area | Choice |
 |---|---|
 | Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
-| Framework | **Spring Boot 4.1.3**, Spring Cloud **2025.1.5**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
+| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.5**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
 | Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
 | Web (services) | Spring Web MVC (`spring-boot-starter-webmvc`) with virtual threads |
 | Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |
@@ -94,7 +94,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 
 | Component | Version | Managed by |
 |---|---|---|
-| Spring Boot | 4.1.3 | parent POM property |
+| Spring Boot | 4.1.4 (4.1.3 managed Tomcat 11.0.27, CVE-2026-118028; 4.1.4 manages 11.0.30) | parent POM property |
 | Spring Cloud | 2025.1.5 (Gateway 5.0.5, CircuitBreaker 5.0.3, Resilience4j 2.3.0) | parent POM property |
 | Spring Cloud AWS | 4.2.2 | parent POM property |
 | Testcontainers | 2.0.5 | parent POM property |
@@ -397,7 +397,7 @@ Framework-light shared code used by the five servlet services:
 ### 9.1 Dockerfile (one per service, build context = repo root)
 - **No Maven in the image build** (changed 2026-12-16, approved by the human): the image contains the jar that Maven built and tested, so a run of tests and the image it ships cannot differ, and image builds do not download from Maven Central. Package first with `./mvnw -B -q package -DskipTests` (or `scripts/build-images.sh`, which does both steps). In CI the `build-test` job uploads the tested jars (`service-jars` artifact, with SHA-256 sums) and the `images` and `e2e` jobs download them.
 - Stage 1: `eclipse-temurin:21.x-jre`, pinned (tag and digest) once in `deploy/base-images/Dockerfile` and passed as `ARG BASE_IMAGE` (no default) by `scripts/compose.sh`, `scripts/build-images.sh` and CI (changed 2026-12-17 so Dependabot can update it) — copy `services/<name>/target/<name>-*.jar` and extract its layers (`java -Djarmode=tools -jar app.jar extract --layers`). `.dockerignore` lets only those jars in from `target/`.
-- Stage 2: the same pinned base — create user `app` (UID 10001), copy the layers (least frequently changed first), `USER app`, `EXPOSE <port>`, set `JAVA_TOOL_OPTIONS`, `ENTRYPOINT ["java", ...]`.
+- Stage 2: the same pinned base — first one layer that patches the OS at build time (`apt-get update && apt-get -y upgrade --no-install-recommends && rm -rf /var/lib/apt/lists/*`; changed 2026-12-23, so a fixed Ubuntu package does not wait for a new Temurin tag; the Trivy gate stays and Dependabot still moves the base pin), then create user `app` (UID 10001), copy the layers (least frequently changed first), `USER app`, `EXPOSE <port>`, set `JAVA_TOOL_OPTIONS`, `ENTRYPOINT ["java", ...]`.
 - Build: `scripts/build-images.sh [service...]`, or after packaging `docker build -f services/<name>/Dockerfile -t apexbank/<name>:local .`
 - Multi-architecture readiness (amd64 + arm64) — no architecture-specific binaries.
 
