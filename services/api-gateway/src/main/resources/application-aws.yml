@@ -1,5 +1,0 @@
-# PROOF B (reverted right after): a deliberately wrong port that applies only on AWS (aws profile).
-# CI and e2e use the default profile, so they pass; on ECS the health check fails and the
-# deployment circuit breaker rolls the service back.
-server:
-  port: 9999
