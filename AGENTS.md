@@ -75,7 +75,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Area | Choice |
 |---|---|
 | Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
-| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.6**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
+| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.6**, Spring Cloud AWS **4.2.2** (used by the five services with secrets, in the `aws` profile only; verified on Boot 4.1.4; Task 3.3 Part B). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
 | Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
 | Web (services) | Spring Web MVC (`spring-boot-starter-webmvc`) with virtual threads |
 | Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |

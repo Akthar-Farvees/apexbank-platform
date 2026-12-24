@@ -1,0 +1,9 @@
+# AWS. The secrets' JSON keys are property names. Not "optional:", so a secret that cannot be read stops the
+# service. The region comes from AWS_REGION.
+spring:
+  cloud:
+    aws:
+      secretsmanager:
+        enabled: true
+  config:
+    import: aws-secretsmanager:apexbank/customer/db  # gitleaks:allow (secret names, not values)
