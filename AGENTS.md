@@ -75,7 +75,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Area | Choice |
 |---|---|
 | Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
-| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.5**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
+| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.6**, Spring Cloud AWS **4.2.2** (managed in the BOM only; not used before Phase 3). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
 | Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
 | Web (services) | Spring Web MVC (`spring-boot-starter-webmvc`) with virtual threads |
 | Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |
@@ -95,18 +95,18 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Component | Version | Managed by |
 |---|---|---|
 | Spring Boot | 4.1.4 (4.1.3 managed Tomcat 11.0.27, CVE-2026-118028; 4.1.4 manages 11.0.30) | parent POM property |
-| Spring Cloud | 2025.1.5 (Gateway 5.0.5, CircuitBreaker 5.0.3, Resilience4j 2.3.0) | parent POM property |
+| Spring Cloud | 2025.1.6 (Gateway 5.0.6, CircuitBreaker 5.0.3, Resilience4j 2.3.0) | parent POM property |
 | Spring Cloud AWS | 4.2.2 | parent POM property |
 | Testcontainers | 2.0.5 | parent POM property |
-| springdoc-openapi | 3.2.0 (springdoc's matrix pairs Boot 4.1.x with 3.1.x–3.2.x; 3.2.1 is built on Boot 4.2) | parent POM property |
+| springdoc-openapi | 3.3.0 (built on Boot 4.2.0; we run it on Boot 4.1) | parent POM property |
 | Bucket4j (`bucket4j_jdk17-core`) | 8.23.0 | parent POM property |
-| WireMock (`wiremock-standalone`) | 3.13.2 | parent POM property |
+| WireMock (`wiremock-standalone`) | 3.13.3 | parent POM property |
 | JaCoCo | 0.8.16 | parent POM property |
-| Kotlin (`kotlin-stdlib`, via resilience4j) | 2.4.21, overriding Boot's 2.3.21 (CVE-2026-53914) | parent POM property, `kotlin-bom` import |
+| Kotlin (`kotlin-stdlib`, via resilience4j) | 2.5.0, overriding Boot's 2.3.21 (CVE-2026-53914) | parent POM property, `kotlin-bom` import |
 | sonar-maven-plugin (CI only) | 5.9.0.7382 | parent POM property |
 | dependency-check-maven (CI only) | 13.1.0 | parent POM property |
-| Maven (wrapper) | 3.9.16 (wrapper 3.3.4) | `.mvn/wrapper` |
-| compiler / surefire / failsafe plugins | 3.14.1 / 3.5.6 / 3.5.6 | parent POM property |
+| Maven (wrapper) | 3.10.3 (wrapper 3.3.4) | `.mvn/wrapper` |
+| compiler / surefire / failsafe plugins | 3.16.0 / 3.7.0 / 3.7.0 | parent POM property |
 
 ### Spring Boot 4 changes to follow
 
@@ -486,7 +486,7 @@ Phase: <0-7> — Task: <id from the agent prompt>
 | 0 | Repo hygiene, Maven skeleton, OpenAPI contracts, ADRs, docs | Business logic |
 | 1 | Six services, Postgres, JWT, Docker, Compose, Newman golden path | AWS SDK / Spring Cloud AWS, SQS/SNS, S3, Terraform, GitHub Actions workflows |
 | 2 | GitHub Actions CI: Gitleaks, Maven, SonarQube, Dependency-Check, Compose + Newman, Docker build, Trivy, SBOM | AWS deployment |
-| 3 | Terraform, ECS Fargate, ECR, RDS, Secrets Manager via Spring Cloud AWS, OIDC CD, blue/green | Multi-region |
+| 3 | Terraform, ECS Fargate, RDS, Secrets Manager via Spring Cloud AWS, OIDC CD; ECS pulls the public GHCR images; rolling deploy with circuit-breaker rollback | Multi-region |
 | 4 | Network isolation, IAM least privilege, KMS, WAF, governance | — |
 | 5 | Outbox + SNS/SQS, inbox idempotency, S3 storage classes and Object Lock, DR | — |
 | 6 | ADOT agent + CloudWatch Application Signals, alarms, dashboards, k6 spike test, FinOps | — |
@@ -498,7 +498,18 @@ Phase: <0-7> — Task: <id from the agent prompt>
 ## 14. Things only the human does
 
 - Merge pull requests; configure branch protection.
-- Create and secure the AWS account, budgets, IAM Identity Center users.
+- Create and secure the AWS account and budgets; sign in with `aws login` (AWS Builder ID).
 - Provide or approve any cloud credentials (the agent never receives long-lived AWS keys).
 - Approve contract changes, new dependencies and ADR decisions.
 - Rewrite ADRs and report sections in the team's own words.
+
+---
+
+## 15. Terraform and AWS rules (proposed, needs the human's approval)
+
+- Terraform `>= 1.11`; AWS provider `~> 6.x`; `.terraform.lock.hcl` is committed.
+- Region `ap-southeast-2`. **Free plan only**, never a paid plan.
+- Every resource is tagged `Project=apexbank`.
+- No secrets in Terraform code, variables, outputs or state.
+- The agent never runs `terraform apply`, `destroy` or `import`, never reads AWS credentials and never calls AWS.
+- Design: `docs/adr/0008-aws-deployment-target.md`. Tasks: `docs/agent-prompts/phase-3.md`.

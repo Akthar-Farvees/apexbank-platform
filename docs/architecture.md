@@ -136,7 +136,7 @@ flowchart TD
 
 ## 5. Target AWS architecture (target, built in Phases 3–6)
 
-Region ap-south-1, with DR in ap-southeast-1 (Phase 5, not drawn). Related: [ADR-0001](adr/0001-hosting-ecs-fargate.md), [ADR-0002](adr/0002-database-per-service.md), [ADR-0003](adr/0003-communication-sync-then-async.md), [ADR-0004](adr/0004-infrastructure-as-code-terraform.md), [ADR-0005](adr/0005-secrets-manager-and-iam-task-roles.md).
+Region ap-southeast-2 (AWS-assigned for our account type); second-region DR is design only (not drawn). Related: [ADR-0001](adr/0001-hosting-ecs-fargate.md), [ADR-0002](adr/0002-database-per-service.md), [ADR-0003](adr/0003-communication-sync-then-async.md), [ADR-0004](adr/0004-infrastructure-as-code-terraform.md), [ADR-0005](adr/0005-secrets-manager-and-iam-task-roles.md).
 
 ```mermaid
 flowchart TB
