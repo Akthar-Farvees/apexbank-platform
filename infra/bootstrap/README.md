@@ -1,4 +1,25 @@
 # infra/bootstrap
 
-Applied once by a human: the S3 bucket for Terraform state and the one GitHub OIDC role (Task 3.1,
-[phase-3.md](../../docs/agent-prompts/phase-3.md)). No Terraform here yet.
+Applied **once, by a human, from a laptop**: the S3 bucket for Terraform state and the GitHub OIDC role
+`apexbank-github-deploy` (Task 3.1, [phase-3.md](../../docs/agent-prompts/phase-3.md)). The role has no permissions yet
+and trusts only jobs in the `prod` GitHub environment of this repository, which is limited to `main`.
+
+## Apply
+
+Needs Terraform 1.11 or later and a sign-in with `aws login`. From the repository root:
+
+```bash
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap plan -out=bootstrap.tfplan
+terraform -chdir=infra/bootstrap apply bootstrap.tfplan
+terraform -chdir=infra/bootstrap output
+```
+
+Then put the `state_bucket_name` output into [`../main/backend.tf`](../main/backend.tf) and run
+`terraform -chdir=infra/main init`.
+
+The state of this folder stays in `terraform.tfstate` on the laptop (git-ignored). Keep that file: without it
+Terraform no longer knows about these resources.
+
+An AWS account can hold only one OIDC provider per URL. If the apply reports that the GitHub provider already exists,
+stop and import it instead of creating a second one.
