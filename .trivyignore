@@ -8,3 +8,8 @@
 # Example (do not uncomment):
 #   # The vulnerable class is only reachable from a CLI that the image does not contain. Remove when the base image is bumped.
 #   CVE-2099-00000 exp:2027-02-01
+
+# The Terraform state bucket (infra/bootstrap) is private, versioned and encrypted at rest with SSE-S3 (AES-256,
+# AWS-managed keys). It holds infrastructure state, not customer data. A customer-managed KMS key adds a monthly
+# cost this university project does not need. Review in Phase 4 (encryption table): move to a KMS key or renew.
+AWS-0132 exp:2027-03-20
