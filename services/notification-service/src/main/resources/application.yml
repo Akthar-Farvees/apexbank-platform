@@ -1,6 +1,11 @@
 spring:
   application:
     name: notification-service
+  cloud:
+    aws:
+      secretsmanager:
+        # On only in the aws profile (application-aws.yml)
+        enabled: false
   threads:
     virtual:
       enabled: true

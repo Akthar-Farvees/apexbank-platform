@@ -31,6 +31,13 @@ Spring Cloud AWS to import in Task 3.4.
 - api-gateway reads no secrets.
 - The RDS master password is in a ninth secret that RDS creates and rotates. Only db-init gets it.
 
+### How a service reads them
+
+In the `aws` profile (`SPRING_PROFILES_ACTIVE=aws`), each service imports its secrets at startup through Spring Cloud
+AWS; the names are in its `application-aws.yml` and must match the task roles in `iam.tf`. A secret that cannot be read
+stops the service. The task also needs `AWS_REGION` and, for identity-service, `JWT_KEY_ID`. In every other profile
+Secrets Manager is off.
+
 ## Steps (run by a human)
 
 From the repository root, signed in (`aws login`):
