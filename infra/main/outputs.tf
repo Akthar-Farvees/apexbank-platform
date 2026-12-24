@@ -52,3 +52,8 @@ output "log_group_name" {
   description = "CloudWatch log group of the ECS tasks."
   value       = aws_cloudwatch_log_group.ecs.name
 }
+
+output "app_url" {
+  description = "Public URL of the application (HTTPS, through CloudFront)."
+  value       = "https://${aws_cloudfront_distribution.main.domain_name}"
+}

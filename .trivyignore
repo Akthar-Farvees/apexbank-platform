@@ -22,3 +22,16 @@ AWS-0104 exp:2027-03-20
 # The NAT instance's root disk is encrypted: infra/main/network.tf sets encryption = true on the fck-nat module,
 # which uses it in its launch template; this Trivy check does not follow it (false positive). Review in Phase 4.
 AWS-0131 exp:2027-03-20
+
+# The ALB listener is HTTP: CloudFront terminates HTTPS for every viewer (redirect-to-https) and the ALB's security
+# group admits only the CloudFront origin-facing prefix list. There is no custom domain for an ALB certificate in
+# this student project. Review in Phase 4 (CloudFront VPC origins would make the ALB private).
+AWS-0054 exp:2027-03-20
+
+# The ALB is internet-facing because it is CloudFront's origin; its security group admits only CloudFront.
+# Review in Phase 4 (CloudFront VPC origins would remove the public ALB).
+AWS-0053 exp:2027-03-20
+
+# No AWS WAF on CloudFront: WAF has a monthly charge that the Free plan credits should not carry. The gateway rate-
+# limits requests. WAF is documented as a Phase 4 design recommendation.
+AWS-0011 exp:2027-03-20

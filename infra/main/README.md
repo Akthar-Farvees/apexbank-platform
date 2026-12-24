@@ -2,7 +2,8 @@
 
 The whole environment: network, database, secrets, ECS, load balancer and CloudFront (Tasks 3.2 to 3.5,
 [phase-3.md](../../docs/agent-prompts/phase-3.md)). So far: network, security groups and database (Task 3.2), secrets,
-IAM roles, the ECS cluster and the database setup task (Task 3.3). The services do not run yet. Rules:
+IAM roles, the ECS cluster and the database setup task (Task 3.3), the six services, the load balancer and CloudFront
+(Task 3.4). Rules:
 [AGENTS.md Section 15](../../AGENTS.md).
 
 State is kept in the S3 bucket made by [`../bootstrap`](../bootstrap/README.md). Put its name into `backend.tf` before
@@ -47,9 +48,12 @@ export AWS_PROFILE=<your profile>
 export AWS_REGION=ap-southeast-2
 ```
 
-1. Create the infrastructure:
+1. Get the image digests, then create the infrastructure. The script writes `images.auto.tfvars.json` (not committed)
+   with the newest image of each service published from `main`; Terraform needs it for `plan`, `apply` and `destroy`.
 
    ```bash
+   git fetch origin main
+   ./scripts/aws/image-digests.sh
    terraform -chdir=infra/main init
    terraform -chdir=infra/main apply
    ```
@@ -88,6 +92,35 @@ export AWS_REGION=ap-southeast-2
 
    If there is no log stream, the task did not start: see `reason` from step 3.
 
+5. Redeploy the services, the ones that are called first. The first tasks started before the secrets and databases
+   existed, and a Service Connect client only finds the services that were there when it was deployed.
+
+   ```bash
+   for service in identity-service notification-service customer-service payment-service loan-service api-gateway; do
+     aws ecs update-service --cluster "$cluster" --service "$service" --force-new-deployment \
+       --query 'service.serviceName' --output text
+     aws ecs wait services-stable --cluster "$cluster" --services "$service"
+   done
+   ```
+
+6. Run the golden path against the public URL. CloudFront takes some minutes to deploy after the first apply. The
+   ledger check is skipped: the database is private.
+
+   ```bash
+   BASE_URL="$(tf -raw app_url)" ./scripts/golden-path.sh
+   ```
+
 Running step 3 again is safe. After `put-secrets.sh --rotate`, run it again to give the database the new passwords.
 
 `terraform destroy` removes the secrets at once, with their values. After the next `apply`, repeat steps 2 and 3.
+
+## Services
+
+- Fargate Spot, 0.25 vCPU and 1 GB, one task each. If the Free plan refuses Spot: `terraform apply -var use_spot=false`
+  (keep passing it, or put `use_spot = false` in a `terraform.tfvars`).
+- Terraform ignores changes of a service's task definition after it is created. A new image or environment variable
+  registers a new revision; deploy it with `aws ecs update-service --task-definition apexbank-<service>`.
+- Clients use HTTPS to CloudFront; CloudFront calls the load balancer over plain HTTP (ADR-0008). The load balancer
+  accepts CloudFront's addresses only, which includes other people's distributions.
+- The gateway believes `X-Forwarded-For` only from the VPC (`GATEWAY_TRUSTED_PROXIES`), and the load balancer passes
+  the header on unchanged, so rate limits apply per client address.
