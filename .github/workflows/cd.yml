@@ -1,0 +1,97 @@
+name: CD
+
+# Deploys what CI published for a commit on main (docs/ci/cd.md). Same rules as ci.yml: actions pinned to a full
+# commit SHA, least-privilege permissions, a timeout on the job, and never pull_request_target.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One deployment at a time. A running one is never cancelled.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    # Only after a successful CI run of a push to this repository's main branch
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    # The approval gate. The AWS role trusts only jobs of this environment (infra/bootstrap).
+    environment: prod
+    # Time spent waiting for the approval does not count
+    timeout-minutes: 60
+    permissions:
+      # The OIDC token that AWS exchanges for short-lived credentials
+      id-token: write
+      contents: read
+      packages: read
+    env:
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+      OWNER: ${{ github.repository_owner }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      # The commit that CI tested, not whatever main is by now
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Find the published images
+        id: find
+        run: ./scripts/cd-deploy.sh find
+
+      # The same installer as in the publish job, so the same cosign version
+      - name: Install cosign
+        if: ${{ steps.find.outputs.any == 'true' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Every signature is checked before the job gets any AWS credential
+      - name: Verify the signatures
+        if: ${{ steps.find.outputs.any == 'true' }}
+        run: ./scripts/cd-deploy.sh verify
+
+      - name: Sign in to AWS
+        if: ${{ steps.find.outputs.any == 'true' }}
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Deploy
+        if: ${{ steps.find.outputs.any == 'true' }}
+        run: ./scripts/cd-deploy.sh deploy
+
+      # The first requests after a deploy are slow on 0.25 vCPU, so one failed run gets a second one.
+      - name: Run the golden path
+        id: golden-path
+        if: ${{ steps.find.outputs.any == 'true' }}
+        env:
+          BASE_URL: ${{ vars.APP_URL }}
+        run: |
+          # Without a URL the script would start the local Compose stack and test that instead
+          [[ $BASE_URL == https://* ]] || { echo "::error::The APP_URL variable must be an https:// URL" >&2; exit 1; }
+          ./scripts/golden-path.sh || { sleep 30; ./scripts/golden-path.sh; }
+
+      - name: Summarise
+        if: ${{ !cancelled() && steps.find.outputs.any == 'true' }}
+        env:
+          GOLDEN_PATH: ${{ steps.golden-path.outcome }}
+        run: ./scripts/cd-deploy.sh summary
