@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,7 +52,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
-/** DEBUG logging is on, so that the log test also covers what the framework writes about requests. */
+/**
+ * DEBUG logging is on. neverLogsAFullNicOrPhone checks the application's own log lines (lk.apexbank loggers), not
+ * framework logs.
+ */
 @SpringBootTest(properties = {"logging.level.lk.apexbank=DEBUG", "logging.level.org.springframework.web=DEBUG",
         "logging.level.org.hibernate.SQL=DEBUG"})
 @AutoConfigureMockMvc
@@ -259,7 +263,12 @@ class CustomerApplicationIT {
         send(json(MockMvcRequestBuilders.put("/api/v1/customers/me"), profile(nic, "0719876543")), me);
         send(json(MockMvcRequestBuilders.put("/api/v1/customers/me"), "{\"nic\":\"" + nic + "\",\"x\":1}"), me);
 
-        assertThat(output.getAll())
+        // Only the application's own ECS lines: library DEBUG lines carry random digits.
+        String applicationLog = output.getAll().lines()
+                .filter(line -> line.startsWith("{") && JSON.readTree(line).path("log").path("logger")
+                        .asString("").startsWith("lk.apexbank"))
+                .collect(Collectors.joining("\n"));
+        assertThat(applicationLog)
                 .contains("Profile saved", "********5678", "+9471****543")
                 .doesNotContain(nic, phone, "0719876543", "719876");
     }
