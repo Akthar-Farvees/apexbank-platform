@@ -83,3 +83,58 @@ resource "aws_iam_role_policy" "task" {
   role   = aws_iam_role.task[each.key].id
   policy = each.value.json
 }
+
+# The CD workflow (.github/workflows/cd.yml). The role is made in ../bootstrap; this is all it may do.
+data "aws_iam_role" "github_deploy" {
+  name = "apexbank-github-deploy"
+}
+
+data "aws_iam_policy_document" "github_deploy" {
+  # Neither action supports resource-level permissions, so AWS accepts only "*"
+  statement {
+    sid       = "TaskDefinitions"
+    actions   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
+    resources = ["*"]
+  }
+
+  # Lets a new revision keep its tags. Only while registering it, never to retag something that exists.
+  statement {
+    sid       = "TagNewTaskDefinitions"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:aws:ecs:ap-southeast-2:${data.aws_caller_identity.current.account_id}:task-definition/apexbank-*:*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:CreateAction"
+      values   = ["RegisterTaskDefinition"]
+    }
+  }
+
+  statement {
+    sid       = "DeployServices"
+    actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
+    resources = [for service in aws_ecs_service.service : service.id]
+  }
+
+  # A new task definition revision names the roles its tasks run with
+  statement {
+    sid     = "PassTaskRoles"
+    actions = ["iam:PassRole"]
+    resources = concat(
+      [for role in aws_iam_role.task : role.arn],
+      [aws_iam_role.task_execution.arn],
+    )
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "github_deploy" {
+  name   = "deploy-services"
+  role   = data.aws_iam_role.github_deploy.name
+  policy = data.aws_iam_policy_document.github_deploy.json
+}
