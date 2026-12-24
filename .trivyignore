@@ -13,3 +13,12 @@
 # AWS-managed keys). It holds infrastructure state, not customer data. A customer-managed KMS key adds a monthly
 # cost this university project does not need. Review in Phase 4 (encryption table): move to a KMS key or renew.
 AWS-0132 exp:2027-03-20
+
+# The NAT instance (fck-nat module) and the ECS tasks allow outbound internet traffic: the NAT instance forwards
+# the private subnets' traffic, and the tasks pull images from GHCR and call AWS APIs (no paid VPC interface
+# endpoints in this student project). Inbound stays closed. Review in Phase 4 (network isolation).
+AWS-0104 exp:2027-03-20
+
+# The NAT instance's root disk is encrypted: infra/main/network.tf sets encryption = true on the fck-nat module,
+# which uses it in its launch template; this Trivy check does not follow it (false positive). Review in Phase 4.
+AWS-0131 exp:2027-03-20

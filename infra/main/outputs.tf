@@ -1,0 +1,39 @@
+output "vpc_id" {
+  description = "VPC ID."
+  value       = aws_vpc.main.id
+}
+
+output "public_subnet_ids" {
+  description = "Public subnet IDs."
+  value       = aws_subnet.public[*].id
+}
+
+output "private_subnet_ids" {
+  description = "Private subnet IDs."
+  value       = aws_subnet.private[*].id
+}
+
+output "alb_security_group_id" {
+  description = "Security group of the load balancer."
+  value       = aws_security_group.alb.id
+}
+
+output "tasks_security_group_id" {
+  description = "Security group of the ECS tasks."
+  value       = aws_security_group.tasks.id
+}
+
+output "db_security_group_id" {
+  description = "Security group of the database."
+  value       = aws_security_group.db.id
+}
+
+output "db_endpoint" {
+  description = "Database endpoint (host:port)."
+  value       = aws_db_instance.main.endpoint
+}
+
+output "db_master_secret_arn" {
+  description = "Secrets Manager secret holding the master password (the ARN only)."
+  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+}

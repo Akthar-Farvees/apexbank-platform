@@ -1,7 +1,7 @@
 # infra/bootstrap
 
-Applied **once, by a human, from a laptop**: the S3 bucket for Terraform state and the GitHub OIDC role
-`apexbank-github-deploy` (Task 3.1, [phase-3.md](../../docs/agent-prompts/phase-3.md)). The role has no permissions yet
+Applied **once, by a human, from a laptop**: the S3 bucket for Terraform state, the GitHub OIDC role
+`apexbank-github-deploy` and the monthly cost budget (Task 3.1, [phase-3.md](../../docs/agent-prompts/phase-3.md)). The role has no permissions yet
 and trusts only jobs in the `prod` GitHub environment of this repository, which is limited to `main`.
 
 ## Apply
@@ -10,10 +10,14 @@ Needs Terraform 1.11 or later and a sign-in with `aws login`. From the repositor
 
 ```bash
 terraform -chdir=infra/bootstrap init
-terraform -chdir=infra/bootstrap plan -out=bootstrap.tfplan
+terraform -chdir=infra/bootstrap plan -var="budget_email=<your-email>" -out=bootstrap.tfplan
 terraform -chdir=infra/bootstrap apply bootstrap.tfplan
 terraform -chdir=infra/bootstrap output
 ```
+
+`budget_email` receives the alerts of the 25 USD monthly budget (40% and 80% actual, 100% forecasted; credits are not
+subtracted). It has no default and is not committed: pass it with `-var` on every `plan`. Applying the saved plan needs
+no `-var`. A saved plan contains the address; `*.tfplan` is git-ignored.
 
 Then put the `state_bucket_name` output into [`../main/backend.tf`](../main/backend.tf) and run
 `terraform -chdir=infra/main init`.
