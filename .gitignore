@@ -47,3 +47,5 @@ docs-preview/
 *.tfstate*
 *.tfplan
 crash.log
+# Written by scripts/aws/image-digests.sh
+images.auto.tfvars.json

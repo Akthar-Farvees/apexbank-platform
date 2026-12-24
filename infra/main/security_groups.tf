@@ -1,6 +1,5 @@
 # AWS rejects group names that start with "sg-", hence "apexbank-sg-*".
 
-# Rules are added in Task 3.4.
 resource "aws_security_group" "alb" {
   name        = "apexbank-sg-alb"
   description = "Load balancer"
@@ -51,4 +50,59 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_tasks" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
+}
+
+# Service Connect: the tasks call each other on the service ports (services.tf).
+resource "aws_vpc_security_group_ingress_rule" "tasks_self" {
+  for_each = local.service_ports
+
+  security_group_id            = aws_security_group.tasks.id
+  description                  = "${each.key} from the ECS tasks"
+  referenced_security_group_id = aws_security_group.tasks.id
+  ip_protocol                  = "tcp"
+  from_port                    = each.value
+  to_port                      = each.value
+}
+
+resource "aws_vpc_security_group_egress_rule" "tasks_self" {
+  for_each = local.service_ports
+
+  security_group_id            = aws_security_group.tasks.id
+  description                  = "To ${each.key}"
+  referenced_security_group_id = aws_security_group.tasks.id
+  ip_protocol                  = "tcp"
+  from_port                    = each.value
+  to_port                      = each.value
+}
+
+# The addresses CloudFront calls origins from. It covers every CloudFront distribution, not only ours.
+data "aws_ec2_managed_prefix_list" "cloudfront" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
+  security_group_id = aws_security_group.alb.id
+  description       = "HTTP from CloudFront only"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront.id
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+}
+
+resource "aws_vpc_security_group_egress_rule" "alb_to_gateway" {
+  security_group_id            = aws_security_group.alb.id
+  description                  = "To the gateway"
+  referenced_security_group_id = aws_security_group.tasks.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.service_ports[local.gateway]
+  to_port                      = local.service_ports[local.gateway]
+}
+
+resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
+  security_group_id            = aws_security_group.tasks.id
+  description                  = "Gateway port from the load balancer"
+  referenced_security_group_id = aws_security_group.alb.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.service_ports[local.gateway]
+  to_port                      = local.service_ports[local.gateway]
 }

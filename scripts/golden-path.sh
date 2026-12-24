@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Usage: scripts/golden-path.sh
+# Usage: [BASE_URL=https://host] scripts/golden-path.sh
 # Runs the golden path (AGENTS.md Section 10) against http://localhost:8080 with Newman, then checks that the
 # ledger balances. Needs Docker, Node.js (npm) and deploy/local/.env (scripts/init-local-env.sh).
+# With another BASE_URL (a deployed environment) it needs only Node.js and curl: it starts nothing, and skips the
+# ledger check, which reads the local database.
 # Starts the Compose stack if it is not up and healthy, and leaves it running. A stack that is already up is
 # used as it is: after a code change, rebuild it first with `scripts/build-images.sh` and
 # `scripts/compose.sh up -d --wait`.
@@ -13,21 +15,25 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 E2E_DIR=tests/e2e
 NEWMAN="$E2E_DIR/node_modules/.bin/newman"
-BASE=http://localhost:8080
+LOCAL_URL=http://localhost:8080
+BASE=${BASE_URL:-$LOCAL_URL}
+BASE=${BASE%/}
 HEALTH_TIMEOUT=120
 REPORT=newman/golden-path.txt
 compose=(./scripts/compose.sh)
 
 command -v npm > /dev/null || { echo "npm not found: install Node.js" >&2; exit 2; }
-[[ -f deploy/local/.env ]] || { echo "deploy/local/.env not found: run scripts/init-local-env.sh" >&2; exit 2; }
+if [[ "$BASE" == "$LOCAL_URL" ]]; then
+  [[ -f deploy/local/.env ]] || { echo "deploy/local/.env not found: run scripts/init-local-env.sh" >&2; exit 2; }
 
-wanted="$("${compose[@]}" config --services | sort)"
-healthy="$("${compose[@]}" ps --format '{{.Service}} {{.Health}}' | awk '$2 == "healthy" { print $1 }' | sort)"
-if [[ "$wanted" != "$healthy" ]]; then
-  echo "## building the images (Maven jars, then Docker)"
-  ./scripts/build-images.sh
-  echo "## starting the stack"
-  "${compose[@]}" up -d --wait
+  wanted="$("${compose[@]}" config --services | sort)"
+  healthy="$("${compose[@]}" ps --format '{{.Service}} {{.Health}}' | awk '$2 == "healthy" { print $1 }' | sort)"
+  if [[ "$wanted" != "$healthy" ]]; then
+    echo "## building the images (Maven jars, then Docker)"
+    ./scripts/build-images.sh
+    echo "## starting the stack"
+    "${compose[@]}" up -d --wait
+  fi
 fi
 
 echo "## waiting for the gateway (up to $HEALTH_TIMEOUT s)"
@@ -49,7 +55,7 @@ rm -f "$REPORT" newman/golden-path.xml newman/ledger.txt
 
 run_newman() {
   "$NEWMAN" run tests/e2e/golden-path.postman_collection.json \
-    -e tests/e2e/local.postman_environment.json \
+    -e tests/e2e/local.postman_environment.json --env-var "baseUrl=$BASE" \
     --color off --reporters cli,junit --reporter-junit-export newman/golden-path.xml 2>&1 | tee "$REPORT"
 }
 
@@ -67,7 +73,11 @@ fi
 
 echo "## ledger"
 ledger=0
-./scripts/check-ledger.sh 2>&1 | tee newman/ledger.txt || ledger=$?
+if [[ "$BASE" == "$LOCAL_URL" ]]; then
+  ./scripts/check-ledger.sh 2>&1 | tee newman/ledger.txt || ledger=$?
+else
+  echo "skipped: the database of $BASE is not reachable from here" | tee newman/ledger.txt
+fi
 
 if (( status != 0 || ledger != 0 )); then
   echo "GOLDEN PATH FAILED (newman $status, ledger $ledger). See $REPORT" >&2

@@ -39,7 +39,7 @@ server:
 apexbank:
   gateway:
     jwks-uri: ${IDENTITY_JWKS_URI:http://identity-service:8081/.well-known/jwks.json}
-    # Comma-separated. The load balancer's subnets from Phase 3; nothing locally.
+    # Comma-separated CIDR blocks. In AWS the VPC's, where the load balancer is (infra/main); nothing locally.
     trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
     allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:}
     # Per gateway instance
