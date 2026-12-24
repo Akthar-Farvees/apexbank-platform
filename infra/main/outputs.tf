@@ -37,3 +37,18 @@ output "db_master_secret_arn" {
   description = "Secrets Manager secret holding the master password (the ARN only)."
   value       = aws_db_instance.main.master_user_secret[0].secret_arn
 }
+
+output "ecs_cluster_name" {
+  description = "ECS cluster."
+  value       = aws_ecs_cluster.main.name
+}
+
+output "db_init_task_family" {
+  description = "Task definition family of the one-off database setup."
+  value       = aws_ecs_task_definition.db_init.family
+}
+
+output "log_group_name" {
+  description = "CloudWatch log group of the ECS tasks."
+  value       = aws_cloudwatch_log_group.ecs.name
+}

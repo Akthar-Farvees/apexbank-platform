@@ -1,9 +1,86 @@
 # infra/main
 
 The whole environment: network, database, secrets, ECS, load balancer and CloudFront (Tasks 3.2 to 3.5,
-[phase-3.md](../../docs/agent-prompts/phase-3.md)). So far: network, security
-groups and database (Task 3.2). Rules:
+[phase-3.md](../../docs/agent-prompts/phase-3.md)). So far: network, security groups and database (Task 3.2), secrets,
+IAM roles, the ECS cluster and the database setup task (Task 3.3). The services do not run yet. Rules:
 [AGENTS.md Section 15](../../AGENTS.md).
 
 State is kept in the S3 bucket made by [`../bootstrap`](../bootstrap/README.md). Put its name into `backend.tf` before
 the first `terraform init`.
+
+## Secrets
+
+Terraform creates the secrets empty; [`put-secrets.sh`](../../scripts/aws/put-secrets.sh) fills them. Each value is a
+JSON object. The keys are the Spring property names (or the placeholder name) that the service already reads, for
+Spring Cloud AWS to import in Task 3.4.
+
+| Secret | Keys inside it | Read by |
+|---|---|---|
+| `apexbank/identity/db` | `spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password` | identity-service, db-init (password) |
+| `apexbank/customer/db` | same three | customer-service, db-init (password) |
+| `apexbank/loan/db` | same three | loan-service, db-init (password) |
+| `apexbank/payment/db` | same three | payment-service, db-init (password) |
+| `apexbank/notification/db` | same three | notification-service, db-init (password) |
+| `apexbank/identity/jwt` | `apexbank.jwt.private-key`, `apexbank.jwt.public-key` | identity-service |
+| `apexbank/loan/client` | `LOAN_SERVICE_CLIENT_SECRET` | loan-service, identity-service |
+| `apexbank/payment/client` | `PAYMENT_SERVICE_CLIENT_SECRET` | payment-service, identity-service |
+
+- identity-service reads both client secrets because it registers the two clients at startup.
+- The public key is not secret; it is stored with the private key because the two must match.
+- `JWT_KEY_ID` is not secret and will be a plain environment variable.
+- api-gateway reads no secrets.
+- The RDS master password is in a ninth secret that RDS creates and rotates. Only db-init gets it.
+
+## Steps (run by a human)
+
+From the repository root, signed in (`aws login`):
+
+```bash
+export AWS_PROFILE=<your profile>
+export AWS_REGION=ap-southeast-2
+```
+
+1. Create the infrastructure:
+
+   ```bash
+   terraform -chdir=infra/main init
+   terraform -chdir=infra/main apply
+   ```
+
+2. Fill the secrets:
+
+   ```bash
+   ./scripts/aws/put-secrets.sh
+   ```
+
+3. Create the databases and their users:
+
+   ```bash
+   tf() { terraform -chdir=infra/main output "$@"; }
+   cluster=$(tf -raw ecs_cluster_name)
+   subnets=$(tf -json private_subnet_ids | tr -d '[]" \n')
+   group=$(tf -raw tasks_security_group_id)
+
+   task=$(aws ecs run-task --cluster "$cluster" --task-definition "$(tf -raw db_init_task_family)" \
+     --launch-type FARGATE \
+     --network-configuration "awsvpcConfiguration={subnets=[$subnets],securityGroups=[$group],assignPublicIp=DISABLED}" \
+     --query 'tasks[0].taskArn' --output text)
+   echo "$task"
+   aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task"
+   aws ecs describe-tasks --cluster "$cluster" --tasks "$task" \
+     --query 'tasks[0].{exitCode: containers[0].exitCode, reason: stoppedReason}'
+   ```
+
+4. Read its log. Success is exit code `0` and five `ready: <name>_db` lines.
+
+   ```bash
+   aws logs get-log-events --log-group-name "$(tf -raw log_group_name)" \
+     --log-stream-name "db-init/db-init/${task##*/}" --start-from-head \
+     --query 'events[].message' --output text
+   ```
+
+   If there is no log stream, the task did not start: see `reason` from step 3.
+
+Running step 3 again is safe. After `put-secrets.sh --rotate`, run it again to give the database the new passwords.
+
+`terraform destroy` removes the secrets at once, with their values. After the next `apply`, repeat steps 2 and 3.
