@@ -5,5 +5,7 @@ spring:
     aws:
       secretsmanager:
         enabled: true
+      sqs:
+        enabled: true
   config:
     import: aws-secretsmanager:apexbank/loan/db;apexbank/loan/client  # gitleaks:allow (secret names, not values)

@@ -84,6 +84,40 @@ resource "aws_iam_role_policy" "task" {
   policy = each.value.json
 }
 
+# The notification queue. No service has any access to the dead-letter queue.
+locals {
+  send_notifications = ["sqs:SendMessage", "sqs:GetQueueUrl"]
+
+  task_role_queue_actions = {
+    loan-service    = local.send_notifications
+    payment-service = local.send_notifications
+    notification-service = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueAttributes",
+      "sqs:GetQueueUrl",
+    ]
+  }
+}
+
+data "aws_iam_policy_document" "task_queue" {
+  for_each = local.task_role_queue_actions
+
+  statement {
+    actions   = each.value
+    resources = [aws_sqs_queue.notifications.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "task_queue" {
+  for_each = data.aws_iam_policy_document.task_queue
+
+  name   = "notifications-queue"
+  role   = aws_iam_role.task[each.key].id
+  policy = each.value.json
+}
+
 # The CD workflow (.github/workflows/cd.yml). The role is made in ../bootstrap; this is all it may do.
 data "aws_iam_role" "github_deploy" {
   name = "apexbank-github-deploy"

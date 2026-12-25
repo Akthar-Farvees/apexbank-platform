@@ -39,6 +39,20 @@ AWS; the names are in its `application-aws.yml` and must match the task roles in
 stops the service. The task also needs `AWS_REGION` and, for identity-service, `JWT_KEY_ID`. In every other profile
 Secrets Manager is off.
 
+## Queues
+
+`queues.tf` makes `apexbank-notifications` and its dead-letter queue `apexbank-notifications-dlq` (both Standard,
+SSE-SQS). In the `aws` profile payment-service and loan-service send notifications to the queue and
+notification-service reads it; a message that fails 3 times moves to the dead-letter queue.
+
+Both queues were first made by hand in the console (Phase 5) and are not imported. **Delete the console copies
+before the next `apply` of a rebuild**, then wait at least 60 seconds: SQS does not allow a deleted name to be used
+again sooner.
+
+On a running environment, apply before the new images are deployed: they need the permissions and the queue. As
+Terraform ignores changes of a service's task definition, deploy the new revisions of the three services as described
+under Services.
+
 ## Steps (run by a human)
 
 From the repository root, signed in (`aws login`):

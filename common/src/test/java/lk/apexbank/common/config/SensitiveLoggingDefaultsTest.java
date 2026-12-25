@@ -2,6 +2,7 @@ package lk.apexbank.common.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
@@ -20,6 +21,9 @@ class SensitiveLoggingDefaultsTest {
 
         assertThat(environment.getProperty(LOGGER)).isEqualTo("info");
         assertThat(environment.getProperty("logging.level.org.hibernate.orm.core")).isEqualTo("info");
+        for (String logger : List.of("software.amazon.awssdk", "io.netty", "org.apache.hc.client5")) {
+            assertThat(environment.getProperty("logging.level." + logger)).as(logger).isEqualTo("info");
+        }
     }
 
     @Test

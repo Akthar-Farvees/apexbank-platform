@@ -6,6 +6,11 @@ spring:
       secretsmanager:
         # On only in the aws profile (application-aws.yml)
         enabled: false
+      sqs:
+        # On only in the aws profile: nothing else touches SQS
+        enabled: false
+        # Terraform makes the queues; a service never creates one
+        queue-not-found-strategy: fail
   threads:
     virtual:
       enabled: true
@@ -32,6 +37,8 @@ server:
   port: 8084
 
 apexbank:
+  notifications:
+    queue: ${NOTIFICATIONS_QUEUE:apexbank-notifications}
   payment:
     transfer:
       min-amount: 0.01
