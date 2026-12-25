@@ -81,12 +81,13 @@ module "fck_nat" {
   source  = "RaJiska/fck-nat/aws"
   version = "1.6.1"
 
-  name          = "apexbank-nat"
-  vpc_id        = aws_vpc.main.id
-  subnet_id     = aws_subnet.public[0].id
-  instance_type = "t4g.micro"
-  encryption    = true
-  ha_mode       = false
+  name              = "apexbank-nat"
+  vpc_id            = aws_vpc.main.id
+  subnet_id         = aws_subnet.public[0].id
+  instance_type     = "t4g.micro"
+  encryption        = true
+  attach_ssm_policy = false
+  ha_mode           = false
 
   update_route_tables = true
   route_tables_ids    = { private = aws_route_table.private.id }

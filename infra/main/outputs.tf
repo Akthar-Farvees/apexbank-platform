@@ -53,6 +53,11 @@ output "log_group_name" {
   value       = aws_cloudwatch_log_group.ecs.name
 }
 
+output "alb_dns_name" {
+  description = "Load balancer name. Only CloudFront can reach it, so a direct request times out."
+  value       = aws_lb.main.dns_name
+}
+
 output "app_url" {
   description = "Public URL of the application (HTTPS, through CloudFront)."
   value       = "https://${aws_cloudfront_distribution.main.domain_name}"
