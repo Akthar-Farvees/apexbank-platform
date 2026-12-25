@@ -4,6 +4,10 @@ Applied **once, by a human, from a laptop**: the S3 bucket for Terraform state, 
 `apexbank-github-deploy` and the monthly cost budget (Task 3.1, [phase-3.md](../../docs/agent-prompts/phase-3.md)). The role has no permissions yet
 and trusts only jobs in the `prod` GitHub environment of this repository, which is limited to `main`.
 
+[archive.tf](archive.tf) also adopts the archive bucket `apexbank-archive-<account id>`, which was created by hand in the
+console ([storage tiers](../../docs/data/storage-tiers.md)). Its first plan should read **5 to import, 0 to add, 0 to
+change, 0 to destroy**. If it shows a change, correct `archive.tf` to match the console before applying.
+
 ## Apply
 
 Needs Terraform 1.11 or later and a sign-in with `aws login`. From the repository root:
