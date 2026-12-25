@@ -2,6 +2,7 @@ package lk.apexbank.notification.domain;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 import lk.apexbank.common.util.Masking;
 import lk.apexbank.notification.persistence.NotificationRepository;
@@ -54,14 +55,11 @@ public class NotificationService {
      */
     public void deliverMessage(String messageId, UUID customerId, NotificationType type, String title,
             String message, UUID referenceId) {
-        Delivery delivery = transactions.execute(status -> messages.recordIfNew(messageId)
-                ? store(customerId, type, title, message, referenceId)
-                : null);
-        if (delivery == null) {
-            log.info("Repeated message ignored messageId={}", messageId);
-            return;
-        }
-        announce(delivery);
+        Optional<Delivery> delivery = transactions.execute(status -> messages.recordIfNew(messageId)
+                ? Optional.of(store(customerId, type, title, message, referenceId))
+                : Optional.empty());
+        delivery.ifPresentOrElse(this::announce,
+                () -> log.info("Repeated message ignored messageId={}", messageId));
     }
 
     private Delivery store(UUID customerId, NotificationType type, String title, String message, UUID referenceId) {
