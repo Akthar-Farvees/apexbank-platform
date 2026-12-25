@@ -12,6 +12,8 @@ locals {
 
   gateway = "api-gateway"
 
+  notifications_queue = aws_sqs_queue.notifications.name
+
   url = { for name, port in local.service_ports : name => "http://${name}:${port}" }
 
   jwks_uri = "${local.url["identity-service"]}/.well-known/jwks.json"
@@ -43,16 +45,19 @@ locals {
       CUSTOMER_SERVICE_URL     = local.url["customer-service"]
       PAYMENT_SERVICE_URL      = local.url["payment-service"]
       NOTIFICATION_SERVICE_URL = local.url["notification-service"]
+      NOTIFICATIONS_QUEUE      = local.notifications_queue
     }
     payment-service = {
       DB_POOL_SIZE             = "5"
       IDENTITY_JWKS_URI        = local.jwks_uri
       IDENTITY_SERVICE_URL     = local.url["identity-service"]
       NOTIFICATION_SERVICE_URL = local.url["notification-service"]
+      NOTIFICATIONS_QUEUE      = local.notifications_queue
     }
     notification-service = {
-      DB_POOL_SIZE      = "5"
-      IDENTITY_JWKS_URI = local.jwks_uri
+      DB_POOL_SIZE        = "5"
+      IDENTITY_JWKS_URI   = local.jwks_uri
+      NOTIFICATIONS_QUEUE = local.notifications_queue
     }
   }
 
@@ -187,6 +192,7 @@ resource "aws_ecs_service" "service" {
   depends_on = [
     aws_ecs_cluster_capacity_providers.main,
     aws_iam_role_policy.task,
+    aws_iam_role_policy.task_queue,
     aws_iam_role_policy.task_execution,
     aws_lb_listener.http,
     aws_route_table_association.private,

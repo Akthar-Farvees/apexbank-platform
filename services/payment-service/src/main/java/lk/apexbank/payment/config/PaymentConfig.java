@@ -4,6 +4,7 @@ import lk.apexbank.common.client.ServiceTokenClient;
 import lk.apexbank.common.web.MdcTaskDecorator;
 import lk.apexbank.payment.client.NotificationClient;
 import lk.apexbank.payment.client.RestNotificationClient;
+import lk.apexbank.payment.client.SqsNotificationClient;
 import lk.apexbank.payment.domain.PaymentEventListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,8 +12,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import software.amazon.awssdk.services.sqs.SqsAsyncClient;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 @EnableAsync
@@ -22,9 +26,17 @@ public class PaymentConfig {
     private static final Logger log = LoggerFactory.getLogger(PaymentConfig.class);
 
     @Bean
+    @Profile("!aws")
     NotificationClient notificationClient(@Value("${apexbank.clients.notification.base-url}") String baseUrl,
             PaymentProperties properties, ServiceTokenClient tokens) {
         return new RestNotificationClient(baseUrl, properties.notifications().timeout(), tokens);
+    }
+
+    @Bean
+    @Profile("aws")
+    NotificationClient queueNotificationClient(SqsAsyncClient sqs, JsonMapper json,
+            @Value("${apexbank.notifications.queue}") String queue, PaymentProperties properties) {
+        return new SqsNotificationClient(sqs, json, queue, properties.notifications().timeout());
     }
 
     /**

@@ -7,6 +7,7 @@ import lk.apexbank.loan.client.ResilientCall;
 import lk.apexbank.loan.client.RestCustomerClient;
 import lk.apexbank.loan.client.RestNotificationClient;
 import lk.apexbank.loan.client.RestPaymentClient;
+import lk.apexbank.loan.client.SqsNotificationClient;
 import lk.apexbank.loan.domain.CustomerClient;
 import lk.apexbank.loan.domain.LoanEventListener;
 import lk.apexbank.loan.domain.PaymentClient;
@@ -16,9 +17,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import software.amazon.awssdk.services.sqs.SqsAsyncClient;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 @EnableAsync
@@ -51,9 +55,17 @@ public class LoanConfig {
     }
 
     @Bean
+    @Profile("!aws")
     NotificationClient notificationClient(@Value("${apexbank.clients.notification.base-url}") String baseUrl,
             LoanProperties properties, ServiceTokenClient tokens) {
         return new RestNotificationClient(baseUrl, properties.notifications().timeout(), tokens);
+    }
+
+    @Bean
+    @Profile("aws")
+    NotificationClient queueNotificationClient(SqsAsyncClient sqs, JsonMapper json,
+            @Value("${apexbank.notifications.queue}") String queue, LoanProperties properties) {
+        return new SqsNotificationClient(sqs, json, queue, properties.notifications().timeout());
     }
 
     /**

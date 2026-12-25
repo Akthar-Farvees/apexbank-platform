@@ -62,3 +62,8 @@ output "app_url" {
   description = "Public URL of the application (HTTPS, through CloudFront)."
   value       = "https://${aws_cloudfront_distribution.main.domain_name}"
 }
+
+output "notifications_queue_url" {
+  description = "URL of the notification queue."
+  value       = aws_sqs_queue.notifications.url
+}
