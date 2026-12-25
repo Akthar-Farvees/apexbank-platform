@@ -10,6 +10,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -37,6 +40,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -51,8 +58,11 @@ class NotificationQueueIT {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String ATTRIBUTES_MD5 = attributesMd5();
 
+    private static final String DB_PASSWORD = "SecretDbPassword-zq";
+
     @Container
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16.16-alpine3.24");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16.16-alpine3.24")
+            .withPassword(DB_PASSWORD);
 
     private static final BlockingQueue<Map<String, Object>> queued = new LinkedBlockingQueue<>();
     private static final List<String> deleted = new CopyOnWriteArrayList<>();
@@ -70,6 +80,7 @@ class NotificationQueueIT {
         context = SpringApplication.run(NotificationApplication.class,
                 "--spring.profiles.active=aws",
                 "--server.port=0",
+                "--logging.level.root=DEBUG",
                 "--IDENTITY_JWKS_URI=" + Tokens.jwksUri(),
                 "--spring.cloud.aws.endpoint=" + endpoint,
                 "--spring.cloud.aws.region.static=ap-southeast-2",
@@ -84,6 +95,30 @@ class NotificationQueueIT {
             context.close();
         }
         aws.stop(0);
+    }
+
+    @Test
+    void neverLogsASecretsManagerResponseAtRootDebug(CapturedOutput output) {
+        // Startup reads the secret before the log levels apply, so it is read again here. By a new client: the HTTP
+        // client decides whether to log the traffic when it opens a connection, and startup's is already open.
+        String token = "SecretSessionToken-zq";
+        int before = output.getAll().length();
+
+        String secret;
+        try (SecretsManagerClient secrets = SecretsManagerClient.builder()
+                .endpointOverride(URI.create("http://localhost:" + aws.getAddress().getPort()))
+                .region(Region.AP_SOUTHEAST_2)
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsSessionCredentials.create("test", "test", token)))
+                .build()) {
+            secret = secrets.getSecretValue(request -> request.secretId("apexbank/notification/db")).secretString();
+        }
+
+        assertThat(secret).contains("spring.datasource.password", DB_PASSWORD);
+        String logged = output.getAll().substring(before);
+        assertThat(LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME).isDebugEnabled()).isTrue();
+        // The token is in a request header and in the signer's canonical request (DefaultV4RequestSigner).
+        assertThat(logged).doesNotContain("spring.datasource.password", DB_PASSWORD, token);
     }
 
     @Test
@@ -150,7 +185,10 @@ class NotificationQueueIT {
 
         assertThat(count("notification", customer)).isOne();
         assertThat(deleted).doesNotContainAnyElementsOf(receipts);
-        assertThat(output.getAll()).doesNotContain("SecretTitle-zq", "SecretMessage-zq");
+        // Every line: the root logger is at DEBUG here, so this covers the libraries that carry the messages.
+        assertThat(output.getAll())
+                .contains("\"level\":\"DEBUG\"", "Message not handled", "Error processing message")
+                .doesNotContain("SecretTitle-zq", "SecretMessage-zq");
     }
 
     private static String body(UUID customer, UUID reference, String type) {
