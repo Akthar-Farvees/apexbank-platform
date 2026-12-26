@@ -28,7 +28,36 @@ Limits of the last row:
 - Automated backups go when the instance is deleted, and `terraform destroy` takes no final snapshot
   (`skip_final_snapshot = true`). This is a student setting; production needs deletion protection and a final snapshot.
 
-Measured RTO / RPO: TBD (Task 5.1 restore test)
+### Measured restore (25 December 2026)
+
+RDS console, "Restore to point in time", latest restorable time, `ap-southeast-2`. Times are UTC+05:30.
+
+| Time | Event |
+|---|---|
+| 22:36:26 | Point restored to |
+| 22:41 | Restore requested |
+| 22:47:32 | RDS event "Restored from DB instance" |
+| 22:47:53 | RDS event "DB instance restarted" |
+
+- **RTO: about 7 minutes** for the database, and about 12-15 minutes end to end, including pointing the services at the
+  restored database (update the db secrets, restart the services).
+- **RPO: about 4.5 minutes.** RDS backs up transaction logs about every 5 minutes; an earlier check showed 7.
+- The restored copy was encrypted and not public. It was deleted afterwards.
+- **Gap:** the case study needs RPO 0 and 99.99% availability. That requires Multi-AZ RDS (synchronous standby), which
+  is designed but not deployed (Free plan, credits).
+
+## Proven: queues keep payments working (26 December 2026)
+
+Tested against the CloudFront URL, with notification-service scaled to 0:
+
+- The golden path's loan and payment steps still passed; only the notification step failed.
+- After scaling back to 1, the SQS listener started at 06:39:14 UTC and delivered the 4 waiting notifications
+  (`LOAN_APPROVED`, `LOAN_DISBURSED`, `PAYMENT_SENT`, `PAYMENT_RECEIVED`) at 06:39:26-27 UTC.
+- The queue ended at 0.
+
+**Why it matters:** payments and loans do not wait for notification-service. During an outage, or a spike that it cannot
+keep up with, messages wait in the queue and are delivered later. The test covered an outage, not a spike. Sending to
+the queue is still best-effort until the outbox is built.
 
 ## Strategies
 
@@ -83,4 +112,5 @@ RPO 0 across Regions. Cross-Region replication is asynchronous; making it synchr
 9. Reconcile payments made in the lost window, then tell users.
 10. Record the measured times. Plan the return to `ap-southeast-2` as a second, scheduled migration.
 
-Measured RTO / RPO: TBD (Task 5.1 restore test)
+Measured RTO / RPO: no Region failover has been tested. For the in-Region restore, see
+[Measured restore](#measured-restore-25-december-2026).
