@@ -7,3 +7,12 @@ spring:
         enabled: true
   config:
     import: aws-secretsmanager:apexbank/identity/db;apexbank/identity/jwt;apexbank/loan/client;apexbank/payment/client  # gitleaks:allow (secret names, not values)
+
+# Only the meters CloudWatchMeterFilter lets through (the metrics module).
+management:
+  cloudwatch:
+    metrics:
+      export:
+        enabled: true
+        namespace: ApexBank
+        step: 1m

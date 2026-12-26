@@ -84,6 +84,29 @@ resource "aws_iam_role_policy" "task" {
   policy = each.value.json
 }
 
+# Custom metrics (the aws profile of every service). PutMetricData has no resource-level permissions, so the
+# namespace condition is what limits it.
+data "aws_iam_policy_document" "task_metrics" {
+  statement {
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = ["ApexBank"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "task_metrics" {
+  for_each = aws_iam_role.task
+
+  name   = "publish-metrics"
+  role   = each.value.id
+  policy = data.aws_iam_policy_document.task_metrics.json
+}
+
 # The notification queue. No service has any access to the dead-letter queue.
 locals {
   send_notifications = ["sqs:SendMessage", "sqs:GetQueueUrl"]
