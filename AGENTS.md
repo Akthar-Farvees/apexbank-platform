@@ -75,7 +75,7 @@ The full phase-by-phase plan is in `docs/plan.md`. **Always check which phase yo
 | Area | Choice |
 |---|---|
 | Language | Java 21 (LTS) — use records, sealed types and pattern matching where they help |
-| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.6**, Spring Cloud AWS **4.2.2** (used by the five services with secrets, in the `aws` profile only; verified on Boot 4.1.4; Task 3.3 Part B). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
+| Framework | **Spring Boot 4.1.4**, Spring Cloud **2025.1.6**, Spring Cloud AWS **4.2.2** (in the `aws` profile only: Secrets Manager in the five services with secrets, verified on Boot 4.1.4, Task 3.3 Part B; CloudWatch metrics in all six services, through `metrics/`). Exact versions are pinned as properties in the parent POM. See "Pinned versions" below. |
 | Build | Maven multi-module with Maven Wrapper (`./mvnw`) |
 | Web (services) | Spring Web MVC (`spring-boot-starter-webmvc`) with virtual threads |
 | Gateway | Spring Cloud Gateway, reactive (WebFlux) server variant — use the artifact name that matches the chosen Spring Cloud release |
@@ -138,6 +138,7 @@ apexbank-platform/
 ├── pom.xml                        # parent POM (packaging pom)
 ├── mvnw, mvnw.cmd, .mvn/          # Maven Wrapper
 ├── common/                        # shared, framework-light library (see 7.1)
+├── metrics/                       # CloudWatch metrics for all six services, aws profile only (see 7.8)
 ├── services/
 │   ├── api-gateway/
 │   ├── identity-service/
@@ -375,6 +376,14 @@ Framework-light shared code used by the five servlet services:
 ### 7.7 Performance baseline (directly addresses the scenario's thread and pool exhaustion)
 - Virtual threads on; HikariCP pool size explicit (default 10 per instance); container-aware JVM flags in Docker: `JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"`.
 - No blocking calls inside the gateway's reactive pipeline.
+
+### 7.8 `metrics` module (CloudWatch, `aws` profile only)
+Used by all six services, the gateway included (it may not use `common`). It is active only in the `aws` profile; elsewhere nothing is published. Namespace `ApexBank`, step 1 minute, dimension `application` (the service name). Every custom metric costs money, so only these names are published:
+- `jvm.memory.used.value` (heap only)
+- `jvm.gc.pause.count`, `jvm.gc.pause.sum`, `jvm.gc.pause.max`
+- `jvm.threads.live.value`
+- `process.cpu.usage.value`
+- `http.server.requests.count`, `http.server.requests.percentile.value` (p95), both also with the dimension `outcome`; actuator requests are not counted
 
 ---
 

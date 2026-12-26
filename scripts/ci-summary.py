@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = [ROOT / "common", *sorted(p.parent for p in ROOT.glob("services/*/pom.xml"))]
+MODULES = [ROOT / "common", ROOT / "metrics", *sorted(p.parent for p in ROOT.glob("services/*/pom.xml"))]
 
 
 def read_tests(directory):

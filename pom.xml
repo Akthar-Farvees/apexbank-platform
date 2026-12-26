@@ -13,6 +13,7 @@
 
     <modules>
         <module>common</module>
+        <module>metrics</module>
         <module>services/api-gateway</module>
         <module>services/identity-service</module>
         <module>services/customer-service</module>

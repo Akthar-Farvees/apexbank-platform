@@ -53,6 +53,11 @@ apexbank:
         capacity: ${GATEWAY_USER_BURST:40}
 
 management:
+  cloudwatch:
+    metrics:
+      export:
+        # On only in the aws profile (application-aws.yml): every custom metric costs money
+        enabled: false
   endpoints:
     web:
       exposure:

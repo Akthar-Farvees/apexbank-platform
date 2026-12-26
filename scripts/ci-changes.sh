@@ -8,7 +8,7 @@
 #     services=["identity-service",...]   JSON array, for a matrix
 #     any=true|false
 #
-# All services: a change to common/, the parent pom.xml, .mvn/, .dockerignore, .trivyignore, the base image pin file
+# All services: a change to common/, metrics/, the parent pom.xml, .mvn/, .dockerignore, .trivyignore, the base image pin file
 # (deploy/base-images/, which Dependabot updates), this script, the
 # scan scripts or the workflow, or any case where the base is unknown (new branch, scheduled run, shallow clone).
 # One service: a change under services/<name>/ (which includes its Dockerfile and pom.xml).
@@ -42,7 +42,7 @@ else
   declare -A hit=()
   for file in "${files[@]}"; do
     case $file in
-      common/* | pom.xml | .mvn/* | .dockerignore | .trivyignore | deploy/base-images/* | scripts/base-images.py | .github/workflows/ci.yml | scripts/ci-changes.sh | scripts/ci-trivy.sh | scripts/ci-jars.sh)
+      common/* | metrics/* | pom.xml | .mvn/* | .dockerignore | .trivyignore | deploy/base-images/* | scripts/base-images.py | .github/workflows/ci.yml | scripts/ci-changes.sh | scripts/ci-trivy.sh | scripts/ci-jars.sh)
         everything=true
         ;;
       services/*/*)
@@ -54,7 +54,7 @@ else
   done
   if [[ $everything == true ]]; then
     selected=("${all_services[@]}")
-    reason="a shared file changed (common/, parent pom.xml, .mvn/, build or scan setup)"
+    reason="a shared file changed (common/, metrics/, parent pom.xml, .mvn/, build or scan setup)"
   else
     for service in "${all_services[@]}"; do
       [[ -n ${hit[$service]:-} ]] && selected+=("$service")

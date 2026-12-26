@@ -1,0 +1,10 @@
+# AWS. The region comes from AWS_REGION.
+
+# Only the meters CloudWatchMeterFilter lets through (the metrics module).
+management:
+  cloudwatch:
+    metrics:
+      export:
+        enabled: true
+        namespace: ApexBank
+        step: 1m
