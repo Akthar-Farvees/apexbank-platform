@@ -501,7 +501,7 @@ Phase: <0-7> — Task: <id from the agent prompt>
 | 3 | Terraform, ECS Fargate, RDS, Secrets Manager via Spring Cloud AWS, OIDC CD; ECS pulls the public GHCR images; rolling deploy with circuit-breaker rollback | Multi-region |
 | 4 | Network isolation, IAM least privilege, KMS, WAF, governance | — |
 | 5 | Outbox + SNS/SQS, inbox idempotency, S3 storage classes and Object Lock, DR | — |
-| 6 | ADOT agent + CloudWatch Application Signals, alarms, dashboards, k6 spike test, FinOps | — |
+| 6 | CloudWatch metrics, alarms, dashboard, autoscaling, k6 load test, FinOps (ADOT, Application Signals and X-Ray are design only) | — |
 
 **Design seams to keep now so later phases are a swap, not a rewrite:** `LoanEventPublisher`, `PaymentEventPublisher`, `AuditArchive`, `DocumentStore`, and JWT key properties that accept either a PEM string or a file location.
 

@@ -8,6 +8,10 @@ and trusts only jobs in the `prod` GitHub environment of this repository, which 
 console ([storage tiers](../../docs/data/storage-tiers.md)). Its first plan should read **5 to import, 0 to add, 0 to
 change, 0 to destroy**. If it shows a change, correct `archive.tf` to match the console before applying.
 
+[alerts.tf](alerts.tf) adopts the SNS topic `apexbank-alerts` of the CloudWatch alarms, also made by hand (1 more
+import; adding the default tags is the only change to expect). Its email subscription is not managed by Terraform: it
+is confirmed by hand and must survive every destroy.
+
 ## Apply
 
 Needs Terraform 1.11 or later and a sign-in with `aws login`. From the repository root:
