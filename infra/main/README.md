@@ -53,6 +53,12 @@ On a running environment, apply before the new images are deployed: they need th
 Terraform ignores changes of a service's task definition, deploy the new revisions of the three services as described
 under Services.
 
+## Monitoring
+
+`observability.tf` makes two alarms, the dashboard `apexbank-overview` and three saved log searches
+([observability](../../docs/observability/README.md)). The alarms send to the SNS topic `apexbank-alerts`, which
+[`../bootstrap`](../bootstrap/README.md) manages: apply that folder first.
+
 ## Steps (run by a human)
 
 From the repository root, signed in (`aws login`):
@@ -130,7 +136,8 @@ Running step 3 again is safe. After `put-secrets.sh --rotate`, run it again to g
 
 ## Services
 
-- Fargate Spot, 0.25 vCPU and 1 GB, one task each. If the Free plan refuses Spot: `terraform apply -var use_spot=false`
+- Fargate Spot, 0.25 vCPU and 1 GB, one task each (api-gateway and identity-service scale from 1 to 3 on CPU,
+  `autoscaling.tf`). If the Free plan refuses Spot: `terraform apply -var use_spot=false`
   (keep passing it, or put `use_spot = false` in a `terraform.tfvars`).
 - Terraform ignores changes of a service's task definition after it is created. A new image or environment variable
   registers a new revision; deploy it with `aws ecs update-service --task-definition apexbank-<service>`.

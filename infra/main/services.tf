@@ -183,9 +183,10 @@ resource "aws_ecs_service" "service" {
     }
   }
 
-  # After the first apply the CD workflow registers new revisions and deploys them.
+  # After the first apply the CD workflow registers new revisions and deploys them, and autoscaling sets the number
+  # of tasks (autoscaling.tf).
   lifecycle {
-    ignore_changes = [task_definition]
+    ignore_changes = [task_definition, desired_count]
   }
 
   # A task needs its permissions, the NAT route to pull its image, and the listener for the target group.

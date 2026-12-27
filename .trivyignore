@@ -35,3 +35,8 @@ AWS-0053 exp:2027-03-20
 # No AWS WAF on CloudFront: WAF has a monthly charge that the Free plan credits should not carry. The gateway rate-
 # limits requests. WAF is documented as a Phase 4 design recommendation.
 AWS-0011 exp:2027-03-20
+
+# The alert topic (infra/bootstrap/alerts.tf) is not encrypted: CloudWatch alarms cannot publish through a topic that
+# uses the default aws/sns key, and a customer-managed KMS key adds a monthly cost. The emails hold alarm names and
+# metric values, no customer data.
+AWS-0095 exp:2027-03-20
