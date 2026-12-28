@@ -39,7 +39,7 @@
         <kotlin.version>2.5.0</kotlin.version>
 
         <!-- Libraries not covered by the BOMs above -->
-        <springdoc-openapi.version>3.3.0</springdoc-openapi.version>
+        <springdoc-openapi.version>3.3.1</springdoc-openapi.version>
         <bucket4j.version>8.23.0</bucket4j.version>
         <wiremock.version>3.13.3</wiremock.version>
 
